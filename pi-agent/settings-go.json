@@ -1,7 +1,7 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.5.2",
-  "hideThinkingBlock": false,
+  "lastChangelogVersion": "1.7.0",
+  "hideThinkingBlock": true,
   "extensions": [
     "extensions/pi-notifier/index.ts",
     "extensions/collapse-tool-output.ts",
@@ -16,7 +16,6 @@
     "showTerminalProgress": true,
     "clearOnShrink": false
   },
-  "showCacheMissNotices": true,
   "collapseChangelog": true,
   "quietStartup": true,
   "enableInstallTelemetry": false,
@@ -46,5 +45,11 @@
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:@gotgenes/pi-colgrep\",\"scope\":\"user\"}": "2.0.0"
+  },
+  "notices": {
+    "cacheMisses": true,
+    "cacheWarming": true,
+    "compactionCosts": true,
+    "reasoningDrops": true
   }
 }
