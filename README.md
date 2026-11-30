@@ -87,8 +87,11 @@ Reference the placeholder from Pi settings, for example
 `"apiKey": "${GH_TOKEN}"`. Entries accept only `host` and `command`; there is
 no literal credential field. The launcher creates a schema-only starter file on
 first use, never writes CLI secrets into it, and registers global entries for
-every new sandbox. Repeatable `--secret ENV_NAME HOST COMMAND` remains for
-one-off additions and overrides a global entry with the same name. See
+every new sandbox. Existing sandboxes keep their registrations; run
+`pissbox -rcy` to recreate the matching sandbox and resume Pi with the updated
+config. `-y` skips confirmation; sandbox-local data is lost. Repeatable
+`--secret ENV_NAME HOST COMMAND` remains available for one-off additions and
+overrides a global entry with the same name. See
 [proxy-managed secrets](doc/secrets.md) for the path rules, host matching,
 command safety, and creation-only registration. This optional feature requires
 SBX `secret set-custom --command` and `--placeholder` support (verified with
