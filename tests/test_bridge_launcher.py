@@ -27,7 +27,6 @@ class BridgeLauncherTests(unittest.TestCase):
         for name in ("settings-co.json", "settings-go.json"):
             (pi / name).write_text("{}")
         shutil.copy2(ROOT / "pi-agent/extensions/pissbox-bridge.js", pi / "extensions")
-        shutil.copy2(ROOT / "pi-agent/extensions/agent-names.txt", pi / "extensions")
         shutil.copytree(ROOT / "pi-agent/extensions/lib", pi / "extensions/lib")
         os_name = platform.system().lower()
         arch = {"aarch64": "arm64", "arm64": "arm64", "x86_64": "amd64"}[platform.machine()]
@@ -174,7 +173,6 @@ class BridgeLauncherTests(unittest.TestCase):
     def test_missing_callsign_resources_warn_but_launches_pi(self):
         resources = (
             (self.checkout / "pi-agent/extensions/lib/agent-identity.js", ROOT / "pi-agent/extensions/lib/agent-identity.js"),
-            (self.checkout / "pi-agent/extensions/agent-names.txt", ROOT / "pi-agent/extensions/agent-names.txt"),
         )
         for missing, source in resources:
             with self.subTest(missing=missing.name):

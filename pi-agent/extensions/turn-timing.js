@@ -1,7 +1,7 @@
 // @ts-check
 
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { getAgentCallsign } from "./lib/agent-identity.js";
+import { isAgentCallsign } from "./lib/agent-identity.js";
 
 const key = "turn-timing";
 
@@ -45,6 +45,18 @@ export default function (pi) {
 	let timer;
 	/** @type {(() => void) | undefined} */
 	let resize;
+	/** @type {import("@earendil-works/pi-coding-agent").ExtensionContext | undefined} */
+	let currentCtx;
+	/** @type {{ sessionId: string, agentName: string } | undefined} */
+	let assignment;
+	// Pi isolates each extension's modules; share assignments through its event bus.
+	const unsubscribeName = pi.events.on("pissbox:agent-name", (data) => {
+		if (!data || typeof data !== "object" || !("sessionId" in data) || !("agentName" in data) ||
+			typeof data.sessionId !== "string" || typeof data.agentName !== "string" || !isAgentCallsign(data.agentName)) return;
+		if (currentCtx && data.sessionId !== currentCtx.sessionManager.getSessionId()) return;
+		assignment = { sessionId: data.sessionId, agentName: data.agentName };
+		if (currentCtx && assignment.sessionId === currentCtx.sessionManager.getSessionId()) update(currentCtx);
+	});
 
 	function stopTimer() {
 		clearInterval(timer);
@@ -66,7 +78,8 @@ export default function (pi) {
 		const rightText = `sent ${clock(timing.sent)} · done ${clock(timing.done)} · took ${running ? "—" : elapsed}`;
 		const activity = running ? `working ${elapsed}`
 			: `idle ${timing.done === undefined ? "—" : duration(now - timing.done)}`;
-		const callsign = getAgentCallsign(ctx.sessionManager.getSessionId());
+		const sessionId = ctx.sessionManager.getSessionId();
+		const callsign = assignment?.sessionId === sessionId ? assignment.agentName : "—";
 		const leftText = `${callsign} · ${activity}`;
 		// Keep the callsign and activity visible before spending space on timings.
 		const left = truncateToWidth(leftText, width, "");
@@ -80,6 +93,7 @@ export default function (pi) {
 	/** @param {import("@earendil-works/pi-coding-agent").ExtensionContext} ctx */
 	function restore(ctx) {
 		cleanup();
+		currentCtx = ctx;
 		timing = {};
 		running = false;
 		submitted = undefined;
@@ -102,6 +116,9 @@ export default function (pi) {
 	pi.on("session_tree", (_event, ctx) => restore(ctx));
 	pi.on("session_shutdown", (_event, ctx) => {
 		cleanup();
+		unsubscribeName();
+		currentCtx = undefined;
+		assignment = undefined;
 		if (ctx.mode === "tui") ctx.ui.setStatus(key, undefined);
 	});
 

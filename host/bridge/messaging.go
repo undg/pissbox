@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"regexp"
@@ -103,6 +104,8 @@ type receiptRecord struct {
 	Status  string `json:"status"`
 }
 type liveAgent struct {
+	nameClaim       *agentNameClaim
+	assignedName    string
 	desktop         *clipboard.DesktopEnvironment
 	identity        agentIdentity
 	registration    string
@@ -123,6 +126,8 @@ type pendingMessage struct {
 	deadline  time.Time
 }
 type messageRouter struct {
+	names            *nameRegistry
+	nameGenerations  []string
 	agents           map[string]*liveAgent
 	retired          map[string]bool
 	pending          map[string]*pendingMessage
@@ -216,22 +221,34 @@ func recordNames(root *os.Root, limit int) ([]string, error) {
 	sort.Strings(names)
 	return names, nil
 }
-func validIdentity(a agentIdentity) bool {
+func validIdentity(a agentIdentity, claimingName bool) bool {
 	return messagingID.MatchString(a.ID) && a.SessionID != "" && len(a.SessionID) <= 512 && len(a.Name) <= 512 &&
-		a.AgentName != "" && len(a.AgentName) <= 80 && len(a.Cwd) <= 4096 &&
+		(a.AgentName != "" || claimingName) && len(a.AgentName) <= 80 && len(a.Cwd) <= 4096 &&
 		(a.State == "idle" || a.State == "working" || a.State == "blocked")
 }
-func (r *messageRouter) discover(d *daemon, now time.Time) {
+func (r *messageRouter) discover(d *daemon, now time.Time) error {
 	d.mu.Lock()
 	type launch struct {
 		mailbox, generation string
 		desktop             *clipboard.DesktopEnvironment
 	}
 	registrations := make(map[string]launch, len(d.regs))
+	generations := make([]string, 0, len(d.regs))
 	for id, reg := range d.regs {
 		registrations[id] = launch{reg.mailbox, reg.generation, reg.desktop}
+		generations = append(generations, reg.generation)
 	}
 	d.mu.Unlock()
+	slices.Sort(generations)
+	var nameErr error
+	// Reconcile on startup and registration changes, not on every heartbeat.
+	if r.nameGenerations == nil || !slices.Equal(r.nameGenerations, generations) {
+		if err := r.names.retain(generations); err != nil {
+			nameErr = fmt.Errorf("reconcile agent names: %w", err)
+		} else {
+			r.nameGenerations = generations
+		}
+	}
 	// Silence or filesystem errors are not evidence of process death.
 	for _, a := range r.agents {
 		a.responsive = false
@@ -266,6 +283,11 @@ func (r *messageRouter) discover(d *daemon, now time.Time) {
 			}
 			var closed closedRecord
 			if readRecord(ar, "closed.json", &closed) == nil && closed.Version == 1 && closed.ID == id {
+				if err := r.names.release(id, launch.generation); err != nil {
+					nameErr = errors.Join(nameErr, fmt.Errorf("release agent name %s: %w", id, err))
+					ar.Close()
+					continue
+				}
 				if a != nil {
 					r.retire(a)
 				}
@@ -275,7 +297,9 @@ func (r *messageRouter) discover(d *daemon, now time.Time) {
 			var p presenceRecord
 			info, statErr := ar.Lstat("presence.json")
 			err = readRecord(ar, "presence.json", &p)
-			if err != nil || statErr != nil || info.ModTime().After(now.Add(time.Second)) || p.Version != 1 || p.Generation != launch.generation || p.Agent.ID != id || !validIdentity(p.Agent) {
+			var claim agentNameClaim
+			claimingName := p.Agent.AgentName == "" && readRecord(ar, "name-claim.json", &claim) == nil && claim.valid()
+			if err != nil || statErr != nil || info.ModTime().After(now.Add(time.Second)) || p.Version != 1 || p.Generation != launch.generation || p.Agent.ID != id || !validIdentity(p.Agent, claimingName) {
 				ar.Close()
 				continue
 			}
@@ -289,7 +313,13 @@ func (r *messageRouter) discover(d *daemon, now time.Time) {
 			} else {
 				ar.Close()
 			}
+			if claimingName {
+				a.nameClaim = &claim
+			}
 			a.identity = p.Agent
+			if a.assignedName != "" {
+				a.identity.AgentName = a.assignedName
+			}
 			a.desktop = launch.desktop
 			a.lastSeen = info.ModTime()
 			a.responsive = now.Sub(a.lastSeen) <= presenceTTL
@@ -301,6 +331,7 @@ func (r *messageRouter) discover(d *daemon, now time.Time) {
 			r.retire(a)
 		}
 	}
+	return nameErr
 }
 func (a *liveAgent) listedIdentity() agentIdentity {
 	identity := a.identity
@@ -569,7 +600,8 @@ func inboxRecordIDs(root *os.Root) []string {
 }
 
 func (d *daemon) runMessaging(ctx context.Context) {
-	r := messageRouter{agents: make(map[string]*liveAgent), retired: make(map[string]bool), pending: make(map[string]*pendingMessage)}
+	r := messageRouter{names: d.names, agents: make(map[string]*liveAgent), retired: make(map[string]bool), pending: make(map[string]*pendingMessage)}
+	warned := false
 	defer func() {
 		for _, a := range r.agents {
 			a.root.Close()
@@ -598,7 +630,15 @@ func (d *daemon) runMessaging(ctx context.Context) {
 				r.respond(a, result.response)
 			}
 		case now := <-ticker.C:
-			r.discover(d, now)
+			err := r.discover(d, now)
+			if err == nil {
+				err = r.assignNames()
+			}
+			if err != nil && !warned {
+				fmt.Fprintln(os.Stderr, "pissbox bridge: agent naming failed; retrying:", err)
+			}
+			warned = err != nil
+			// Naming failures must not stop tools or message delivery.
 			r.receipts(now)
 			for _, a := range r.agents {
 				if a.responsive {

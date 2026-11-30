@@ -201,6 +201,7 @@ if call == ["sbx", "version"]:
                     self.assertIn("Optional --secret needs SBX secret set-custom --command and --placeholder support", result.stdout)
                     self.assertIn("base SBX version check does not verify this optional capability", result.stdout)
                     self.assertIn("SBX v0.54.0+, and jq", result.stdout)
+                    self.assertIn("Agent naming uses embedded SQLite; no sqlite3 CLI or C toolchain is required", result.stdout)
                     self.assertIn("static MCP gateway and no servers by default", result.stdout)
                     self.assertIn("Optional Chrome DevTools MCP requires a trusted host MCP executable", result.stdout)
                     self.assertIn("build the Go launcher/bridge and image", result.stdout)

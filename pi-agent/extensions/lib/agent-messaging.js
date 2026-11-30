@@ -6,7 +6,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { getAgentCallsign } from "./agent-identity.js";
+import { isAgentCallsign } from "./agent-identity.js";
 import { registerVaultTools } from "./vault-tools.js";
 import { registerGitHubTools } from "./github-tools.js";
 import { registerClipboardTool } from "./clipboard-tools.js";
@@ -19,7 +19,7 @@ const identitySchema = {
 	type: "object", required: ["id", "sessionId", "name", "agentName", "cwd", "state", "availability", "lastSeen"],
 	properties: {
 		id: { type: "string" }, sessionId: { type: "string" }, name: { type: "string" },
-		agentName: { type: "string", minLength: 1, maxLength: 80 }, cwd: { type: "string" },
+		agentName: { type: "string", maxLength: 80, description: "Host-assigned callsign; empty while awaiting allocation" }, cwd: { type: "string" },
 		state: { type: "string", enum: ["idle", "working", "blocked"] },
 		availability: { type: "string", enum: ["responsive", "unresponsive"] },
 		lastSeen: { type: "integer", description: "Last valid heartbeat as Unix milliseconds" },
@@ -112,13 +112,13 @@ function incomingNames(instance) {
 }
 function validIdentity(agent) {
 	return agent && ID.test(agent.id) && typeof agent.sessionId === "string" &&
-		typeof agent.name === "string" && typeof agent.agentName === "string" &&
-		agent.agentName.length > 0 && agent.agentName.length <= 80 && typeof agent.cwd === "string" &&
+		typeof agent.name === "string" && (agent.agentName === "" || isAgentCallsign(agent.agentName)) &&
+		typeof agent.cwd === "string" &&
 		["idle", "working", "blocked"].includes(agent.state);
 }
 
 /** Filesystem messaging capability. The host control socket is never exposed. */
-export function registerMessaging(pi, mailbox) {
+export function registerMessaging(pi, mailbox, onName = () => {}) {
 	let current;
 	let busy = false;
 	let prompts = 0;
@@ -147,12 +147,27 @@ export function registerMessaging(pi, mailbox) {
 			id: instance.id,
 			sessionId: ctx.sessionManager.getSessionId(),
 			name: ctx.sessionManager.getSessionName() ?? "",
-			agentName: getAgentCallsign(ctx.sessionManager.getSessionId()),
+			agentName: instance.callsign ?? "",
 			cwd: ctx.cwd,
 			state: prompts ? "blocked" : busy ? "working" : "idle",
 		};
 		publish(instance.dir, "presence.json", { version: 1, agent: instance.identity, generation: instance.generation });
 		instance.refreshed = Date.now();
+	}
+	function acceptName(instance, ctx) {
+		let assignment;
+		try { assignment = readRecord(instance.dir, "name-assignment.json"); } catch (error) {
+			if (error.code === "ENOENT") return;
+			throw error;
+		}
+		if (assignment?.version !== 1 || assignment.id !== instance.id || assignment.generation !== instance.generation ||
+			!isAgentCallsign(assignment.agentName)) {
+			throw new Error("Invalid agent name assignment");
+		}
+		if (instance.callsign === assignment.agentName) return;
+		instance.callsign = assignment.agentName;
+		onName(ctx, assignment.agentName);
+		refresh(instance, ctx);
 	}
 	function connect(ctx, generation) {
 		directory(mailbox);
@@ -168,6 +183,7 @@ export function registerMessaging(pi, mailbox) {
 			mkdirSync(instance[sub], { mode: 0o700 });
 		}
 		publish(dir, "capabilities.json", { version: 1, steering: true });
+		publish(dir, "name-claim.json", { version: 1 });
 		current = instance;
 		const lifetime = spawn(process.execPath, [fileURLToPath(new URL("./agent-lifetime.js", import.meta.url)), dir, id], {
 			stdio: ["pipe", "ignore", "ignore"], detached: true,
@@ -222,6 +238,7 @@ export function registerMessaging(pi, mailbox) {
 			if (current && current.generation !== generation) retire();
 			if (!current) connect(ctx, generation);
 			const instance = current;
+			acceptName(instance, ctx);
 			if (Date.now() - instance.refreshed >= 1000) refresh(instance, ctx);
 			for (const [id, pending] of instance.pending) {
 				let response;

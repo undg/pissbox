@@ -372,9 +372,12 @@ func TestInboxIndexSeedsExistingRecordsAndPrunesConsumedOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := daemon{regs: map[string]*registration{id: {mailbox: mailbox, generation: id}}}
-	r := messageRouter{agents: make(map[string]*liveAgent), retired: make(map[string]bool), pending: make(map[string]*pendingMessage)}
+	namesDir, _ := fixture(t)
+	r := messageRouter{names: testNameRegistry(t, filepath.Join(namesDir, "names.db")), agents: make(map[string]*liveAgent), retired: make(map[string]bool), pending: make(map[string]*pendingMessage)}
 	now := time.Now()
-	r.discover(&d, now)
+	if err := r.discover(&d, now); err != nil {
+		t.Fatal(err)
+	}
 	t.Cleanup(func() {
 		for _, agent := range r.agents {
 			agent.root.Close()

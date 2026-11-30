@@ -270,9 +270,15 @@ bin/pissbox
 ```
 
 The bridge adds `agent_list` and `agent_send` for discovery and addressed
-Pi-to-Pi messaging across active launches. Each session gets a stable callsign
-from two different entries in the editable 50-name list at
-`pi-agent/extensions/agent-names.txt`. That gives 2,450 ordered pairs. The
+Pi-to-Pi messaging across active launches. The bridge assigns unique single-word
+callsigns from the host-owned 50-name list embedded from `host/bridge/agent-names.txt`
+across all registered projects, reserving names for unresponsive agents too.
+Pi requests a name without supplying a pool or generating a local fallback.
+Changing the list requires rebuilding/reloading the host bridge.
+Only when all 50 are occupied do new agents get two different names from the
+same pool (2,450 ordered pairs). A host-only embedded SQLite registry saves
+session preferences and reuses them on resume when available; existing live
+agents are not renamed. No SQLite CLI or C toolchain is required. The
 bridge keeps `name` as the session title and adds a separate `agentName`
 callsign; `agent_list` includes unresponsive peers with availability and last-seen
 time. Heartbeat gaps do not unregister agents, and messaging reconnects automatically
@@ -281,8 +287,8 @@ compatible bridge returns; explicit bridge stop stays stopped. Use
 `agent_send({ to })` with the callsign or exact agent ID. Delivery defaults to
 follow-up; set `delivery: "steer"` for urgent coordination between tool calls.
 Both modes remain peer-agent content, not user instructions. Herd is not
-required; when launched inside Herd, the bridge also reports working, idle, and
-blocked states.
+required; when launched inside Herd, the sidebar displays `pissbox: Aiden`
+(or `pissbox: Aiden Jasper`) alongside working, idle, and blocked states.
 `bin/pissbox --bridge-stop` explicitly stops the host bridge without removing
 sandboxes; use it when recovering from a protocol mismatch or for the first
 upgrade from a daemon without reload support. `bin/pissbox --bridge-reload`

@@ -194,7 +194,7 @@ sys.exit(int(os.environ.get('TOOL_STATUS', '0')))
         self.write("host/config/global-schema.json", "{}")
         self.write("host/bridge/services/clipboard/clipboard.go", "package clipboard\n")
         self.write("host/launcher/main.go", "package launcher\n")
-        self.write("pi-agent/extensions/agent-names.txt", "Fixture Name\n")
+        self.write("host/bridge/agent-names.txt", "Fixture Name\n")
         self.write("tests/pi-installation.mjs", "export const helper = true;\n")
         self.write("tests/helper.test.mjs", '''import assert from "node:assert/strict";
 import { appendFileSync } from "node:fs";
@@ -212,7 +212,7 @@ appendFileSync(process.env.DISCOVERY_LOG, "root\\n");
 ''')
         self.write("pi-agent/extensions/lib/new-nested.test.mjs", '''import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-assert.equal(readFileSync(new URL("../agent-names.txt", import.meta.url), "utf8"), "Fixture Name\\n");
+assert.equal(readFileSync(new URL("../../../host/bridge/agent-names.txt", import.meta.url), "utf8"), "Fixture Name\\n");
 for (const name of ["cmd/pissbox-bridge/main.go", "bridge/mailbox.go", "bridge/services/clipboard/clipboard.go", "launcher/main.go", "go.mod", "go.sum", "config/global-schema.json"]) {
     assert.ok(existsSync(new URL("../../../host/" + name, import.meta.url)), name);
 }

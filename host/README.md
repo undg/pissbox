@@ -89,13 +89,13 @@ and `HERDR_PANE_ID` when `HERDR_ENV=1`. An incomplete Herd binding warns but lea
 messaging enabled. Missing binaries/extensions and startup failures warn without
 preventing Pi from starting.
 
-The selected Pi directory must contain `extensions/pissbox-bridge.js`,
-`extensions/agent-names.txt`, and the helpers under `extensions/lib/`:
-`agent-messaging.js`, `agent-lifetime.js`, `agent-identity.js`, `vault-tools.js`,
-`github-tools.js`, and `clipboard-tools.js`. The repository's default `pi-agent/`
-already does; alternate Pi directories need these resources too. The footer and bridge share
-the identity helper and callsign list. Pi discovers the root extension automatically. These
-files are plain JS/text; tests use Node and Go, not a TS compiler.
+The selected Pi directory must contain `extensions/pissbox-bridge.js` and the
+helpers under `extensions/lib/`: `agent-messaging.js`, `agent-lifetime.js`,
+`agent-identity.js`, `vault-tools.js`, `github-tools.js`, and `clipboard-tools.js`.
+The repository's default `pi-agent/` already does; alternate Pi directories need
+these resources too. Pi discovers the root extension automatically. These files
+are plain JS; tests use Node and Go, not a TS compiler. Pi contains no name pool
+or allocation policy; it requests its name from the host bridge.
 
 ```text
 launchers → host control socket → persistent Go daemon
@@ -103,9 +103,14 @@ launchers → host control socket → persistent Go daemon
 Pi lifecycle → atomic events ─────└─ mailbox B → Herd pane B
 ```
 
-Herd sees the custom agent `pissbox-pi`, source `pissbox:pi`. The official Pi
-identity depends on native host process detection, which cannot see Pi inside
-SBX. The example Herd-managed extension is not used by this bridge.
+Herd's sidebar shows `pissbox: Aiden` (or `pissbox: Aiden Jasper` when single
+names are exhausted). The lifecycle binding stays the custom agent `pissbox-pi`,
+source `pissbox:pi`, so cleanup and daemon reload do not depend on a display name.
+The bridge uses `pane.report_metadata` with `display_agent`, guarded by both the
+agent and lifecycle source. Herd accepts spaces and colons in this presentation
+field; no alternate label format is attempted. This requires Herd's metadata API.
+The official Pi identity depends on native host process detection, which cannot
+see Pi inside SBX. The example Herd-managed extension is not used by this bridge.
 
 The extension reports idle at startup, working at agent start, blocked during
 blocking extension UI prompts, and idle only after `agent_settled` confirms no
@@ -251,7 +256,10 @@ The version-1 envelope accepts only:
 ```
 
 Lifecycle state may be `idle`, `working`, or `blocked`, with an optional message of at most
-512 bytes without control characters. Unknown fields, other event kinds,
+512 bytes without control characters. Both kinds accept an optional `agentName`
+callsign: one or two distinct, space-separated simple names, each at most 32
+ASCII alphanumeric characters and starting with a letter. It only controls the
+Herd display label, never the lifecycle agent/source binding. Unknown fields, other event kinds,
 oversized files, symlinks, and non-regular files are rejected. Reads are rooted in the mailbox. The host fixes
 the adapter, pane, source, and agent; sandbox events cannot request arbitrary
 Herd methods, host commands, or resume commands.
@@ -278,15 +286,52 @@ Each listed identity includes `availability` (`responsive` or `unresponsive`)
 and `lastSeen` (the last valid presence mtime in Unix milliseconds). `state`
 remains the last reported work state, not evidence that the agent is responsive. Each identity keeps `name` as the
 Pi session title and has a separate `agentName` callsign, shown in the footer.
-The editable 50-name pool is
-`pi-agent/extensions/agent-names.txt`. Each callsign combines two different
-entries from the 50-name pool. Pair order matters, giving 50 × 49 = 2,450
-possible callsigns; collisions are possible. The bridge keeps the task title in
-the identity name and the project directory in `cwd`, so peers with the same
-callsign can be distinguished in `agent_list` using its session title and
-`cwd`. Use `agent_send({ to: agentName, text, inReplyTo? })` to address one live
-peer by callsign. Exact agent IDs remain supported and are required if a
-callsign is ambiguous. A peer can reply by sending to the incoming `from.id` and
+The host owns the 50-name pool, embedded from `host/bridge/agent-names.txt` and
+validated at bridge startup. Edit that file and rebuild/reload the bridge to
+change the pool or its allocation order. Pi sends only `{version: 1}` in its
+name claim; clients cannot choose the pool. The host router allocates unique
+single-word names across all registrations and state roots, including temporarily
+unresponsive agents. Only explicit retirement frees a name. Once all 50 single
+names are occupied, new agents get two distinct pool entries (50 × 49 = 2,450
+ordered pairs), also checked for uniqueness. Existing live agents keep their
+names, including legacy extensions that still use deterministic two-word names.
+Until the host allocation arrives, the current extension advertises an empty
+`agentName` and the footer shows `—`, not a locally generated name. Pending agents
+remain reachable by ID if naming is temporarily unavailable.
+It broadcasts accepted assignments through Pi's shared `pissbox:agent-name` event
+with `{sessionId, agentName}`; the footer redraws immediately without relying on
+module state shared between independently loaded extensions.
+
+The host-only `pissbox.db` in the bridge runtime directory is shared host Pissbox
+storage; its first tables store live name reservations and session preferences.
+SQLite transactions and a unique name constraint prevent duplicate allocations.
+Only the Go bridge opens this database;
+sandboxes still exchange claims and assignments through their existing mailboxes.
+SQLite is embedded through a pure-Go driver; no SQLite CLI, Node runtime, or C
+compiler is required on the host. A database startup failure stops bridge startup
+rather than silently switching storage. After startup, naming failures are logged
+and retried without blocking tools or peer messaging. A failed mailbox assignment
+does not prevent other agents from receiving names.
+
+Resume reuses the session's saved name if available; otherwise the host assigns
+another. Forks have their own session ID and preference. A saved two-word name
+remains stable even if a single name later becomes free. Reload preserves live
+reservations, including those with missing presence. Explicit retirement or
+registration removal releases reservations, not preferences. A cold restart
+reconciles reservations against the current registration generations; subsequent
+reconciliation runs only when that registration set changes, not on heartbeats.
+No session entries or mailbox files are used as a second persistence store.
+
+Upgrading to this host-owned naming protocol needs a rebuilt/reloaded host bridge
+and reloaded Pi extensions; already-running old extensions are not renamed.
+Subsequent pool edits need only a bridge rebuild/reload. Pi validates returned
+labels for safe display and checks the address/generation, without knowing the
+pool or allocation rules.
+
+The bridge keeps the task title in `name` and the project directory in `cwd`.
+Use `agent_send({ to: agentName, text, inReplyTo? })` to address one live peer by
+callsign. Exact agent IDs remain supported and are required if legacy callers
+have ambiguous names. A peer can reply by sending to the incoming `from.id` and
 optionally referencing its `id` as `inReplyTo`. There is no broadcast, automatic reply, or
 automatic resend.
 
@@ -357,6 +402,8 @@ bridge-launch.*/
     presence.json                # Pi publishes identity + generation atomically
     closed.json                  # Explicit session/process retirement
     capabilities.json            # Receiver advertises optional steering support
+    name-claim.json              # {version: 1}; asks the host to assign a name
+    name-assignment.json         # Host publishes {version:1,id,generation,agentName}; not a persistence store
     inbox-index.json             # Host publishes pending message IDs atomically
     requests/<request-id>.json    # Pi → daemon: list or send
     responses/<request-id>.json   # Daemon → originating Pi
@@ -497,7 +544,8 @@ All test daemons use isolated directories under `.cache/test-fixtures/` and are 
 These do not prove a real Herd/SBX connection or macOS runtime compatibility.
 
 For the real smoke test, launch from two Herd panes and check `status` shows one
-PID and two registrations. Check `herdr agent list` for `pissbox-pi`, run tasks,
+PID and two registrations. Check the Herd sidebar for distinct `pissbox: <name>`
+labels (`herdr agent list` retains the `pissbox-pi` lifecycle binding), run tasks,
 and observe each pane's independent working → idle states. Switch away from a tab
 to test completion notifications and exercise a blocking extension UI prompt for
 attention. Close one launcher: only its agent should release; the other must keep

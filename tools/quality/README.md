@@ -152,7 +152,7 @@ Reports describe the latest successful run's scope, not necessarily the whole
 project. No-op, failed, and JS dry runs can leave previous reports untouched;
 check command output and timestamps before quoting results. Stryker keeps
 sandbox copies under `.cache/mutation/js/sandboxes/`, with extension source,
-the callsign name pool, lifecycle suites and their helpers, and Go bridge
+the host's embedded callsign name pool, lifecycle suites and their helpers, and Go bridge
 source/module files whitelisted. The messaging suite builds an isolated daemon in each sandbox;
 its runtime fixtures use the real checkout's `.cache/test-fixtures/` to avoid
 Unix socket path limits. Shared auth, sessions, settings, host binaries, and

@@ -7,7 +7,7 @@ import { resolvePiEntry } from "../../tests/pi-installation.mjs";
 
 const piEntry = resolvePiEntry(execFileSync("sh", ["-c", "command -v pi"], { encoding: "utf8" }).trim());
 const piRequire = createRequire(piEntry);
-const { SessionManager, initTheme, Theme } = await import(pathToFileURL(piEntry));
+const { SessionManager, createEventBus, initTheme, Theme } = await import(pathToFileURL(piEntry));
 const { rgbColor, visibleWidth, stripTerminalSequences } = piRequire("@earendil-works/pi-tui");
 const { createJiti } = piRequire("jiti");
 const jiti = createJiti(import.meta.url, {
@@ -16,7 +16,6 @@ const jiti = createJiti(import.meta.url, {
 });
 const extension = await jiti.import("./context-footer.js", { default: true });
 const timingExtension = await jiti.import("./turn-timing.js", { default: true });
-const { getAgentCallsign } = await import("./lib/agent-identity.js");
 initTheme("dark", false);
 const theme = new Theme({ accent: "#00aaff", dim: "#888888", success: "#00ff00", error: "#ff0000", muted: "#888888", text: "#ffffff", thinkingXhigh: "#ff00ff" },
 	{ selectedBg: "#000000" }, "truecolor");
@@ -49,6 +48,7 @@ function session(t, { tokens = 147400, window = 1100000, mode = "tui", timing = 
 	};
 	const settings = { compaction: { enabled: true } };
 	const pi = {
+		events: createEventBus(),
 		on(event, handler) { const list = handlers.get(event) ?? []; list.push(handler); handlers.set(event, list); },
 		getSettings: () => settings,
 		getThinkingLevel: () => "medium",
@@ -177,7 +177,7 @@ test("composes with the real turn-timing extension, retaining callsign, padding 
 	assert.equal(lines.length, 3);
 	assert.deepEqual(lines.slice(0, 2), original);
 	assert.match(lines[2].replaceAll("\u00a0", " "), /working 1m1s +sent 14:30 · done — · took —$/);
-	assert.ok(lines[2].startsWith(`${getAgentCallsign(s.manager.getSessionId())} · `));
+	assert.ok(lines[2].startsWith("— · "));
 	assert.equal(visibleWidth(lines[2]), 100);
 	s.emit("session_shutdown");
 	assert.equal(process.stdout.listenerCount("resize"), listeners);

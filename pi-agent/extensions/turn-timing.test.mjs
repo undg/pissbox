@@ -1,25 +1,28 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { resolvePiEntry } from "../../tests/pi-installation.mjs";
 
 const piEntry = resolvePiEntry(execFileSync("sh", ["-c", "command -v pi"], { encoding: "utf8" }).trim());
 const piRequire = createRequire(piEntry);
-const { FooterComponent, SessionManager, initTheme } = await import(pathToFileURL(piEntry));
+const { FooterComponent, SessionManager, createEventBus, initTheme } = await import(pathToFileURL(piEntry));
 initTheme("dark", false);
 const { visibleWidth, stripTerminalSequences } = piRequire("@earendil-works/pi-tui");
 const { createJiti } = piRequire("jiti");
-const jiti = createJiti(import.meta.url, {
-	fsCache: false,
+const loaderOptions = {
+	fsCache: false, moduleCache: false,
 	alias: { "@earendil-works/pi-tui": piRequire.resolve("@earendil-works/pi-tui") },
-});
-const extension = await jiti.import("./turn-timing.js", { default: true });
-const { getAgentCallsign } = await import("./lib/agent-identity.js");
+};
+// Match Pi: separate loaders without a shared module cache.
+const extension = await createJiti(import.meta.url, loaderOptions).import("./turn-timing.js", { default: true });
+const bridgeExtension = await createJiti(import.meta.url, loaderOptions).import("./pissbox-bridge.js", { default: true });
 const sent = new Date(2026, 5, 12, 14, 30).getTime();
 
-function session(t, { mode = "tui", width = 100, manager = SessionManager.inMemory(process.cwd()) } = {}) {
+function session(t, { mode = "tui", width = 100, manager = SessionManager.inMemory(process.cwd()), bridge = false } = {}) {
 	t.mock.timers.enable({ apis: ["Date", "setInterval"], now: sent });
 	const columns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
 	Object.defineProperty(process.stdout, "columns", { value: width, configurable: true, writable: true });
@@ -28,18 +31,36 @@ function session(t, { mode = "tui", width = 100, manager = SessionManager.inMemo
 	const statuses = new Map();
 	const writes = [];
 	const ctx = {
-		mode, sessionManager: manager,
+		mode, sessionManager: manager, cwd: process.cwd(), isIdle: () => true,
 		ui: { setStatus(key, text) {
 			writes.push(text);
 			if (text === undefined) statuses.delete(key);
 			else statuses.set(key, text);
 		} },
 	};
-	extension({
-		on: (event, handler) => handlers.set(event, handler),
+	const events = createEventBus();
+	const pi = {
+		events,
+		on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
 		appendEntry: (type, data) => manager.appendCustomEntry(type, data),
-	});
-	const emit = (event, data = {}) => handlers.get(event)?.(data, ctx);
+		registerTool() {},
+	};
+	let mailbox;
+	if (bridge) {
+		const fixtures = fileURLToPath(new URL("../../.cache/test-fixtures/", import.meta.url));
+		mkdirSync(fixtures, { recursive: true });
+		mailbox = mkdtempSync(path.join(fixtures, "footer-bridge-"));
+		writeFileSync(path.join(mailbox, "ready"), "4\n");
+		writeFileSync(path.join(mailbox, "generation"), JSON.stringify("a".repeat(32)));
+		const previous = process.env.PISSBOX_BRIDGE_DIR;
+		process.env.PISSBOX_BRIDGE_DIR = mailbox;
+		try { bridgeExtension(pi); } finally {
+			if (previous === undefined) delete process.env.PISSBOX_BRIDGE_DIR;
+			else process.env.PISSBOX_BRIDGE_DIR = previous;
+		}
+	}
+	extension(pi);
+	const emit = (event, data = {}) => { for (const handler of handlers.get(event) ?? []) handler(data, ctx); };
 	t.after(() => {
 		emit("session_shutdown");
 		assert.equal(process.stdout.listenerCount("resize"), listeners, "release the resize listener");
@@ -52,10 +73,10 @@ function session(t, { mode = "tui", width = 100, manager = SessionManager.inMemo
 		getAvailableProviderCount: () => 1,
 	};
 	const footer = new FooterComponent({ sessionManager: manager, state: {}, getContextUsage: () => undefined }, footerData);
-	const callsign = getAgentCallsign(manager.getSessionId());
+	const callsign = "—";
 	const rawLine = () => stripTerminalSequences(footer.render(process.stdout.columns).at(-1)).replaceAll("\u00a0", " ");
 	return {
-		emit, manager, writes, callsign, rawLine,
+		emit, manager, writes, callsign, rawLine, events, mailbox,
 		line: () => rawLine().slice(callsign.length + 3),
 		lines: () => footer.render(process.stdout.columns),
 		prompt(timestamp = Date.now()) {
@@ -73,9 +94,60 @@ test("adds a right-aligned third line without changing Pi's two built-in lines",
 	s.emit("session_start");
 	assert.deepEqual(s.lines().slice(0, 2), original);
 	assert.equal(s.lines().length, 3);
-	assert.ok(s.rawLine().startsWith(`${s.callsign} · `), "footer must display the agent callsign");
+	assert.ok(s.rawLine().startsWith(`${s.callsign} · `), "footer must not invent a name before the host assigns one");
 	assert.match(s.line(), /^idle — +sent — · done — · took —$/);
 	assert.equal(visibleWidth(s.lines()[2]), 100, "Pi's real status sanitizer must preserve the padding");
+});
+
+test("redraws with host-provided labels without knowing its name pool", (t) => {
+	const s = session(t);
+	s.emit("session_start");
+	for (const name of ["Rex", "Aiden Jasper", "Copper-7"]) {
+		s.events.emit("pissbox:agent-name", { sessionId: s.manager.getSessionId(), agentName: name });
+		assert.ok(s.rawLine().startsWith(`${name} · `), "footer redraws immediately after allocation");
+	}
+});
+
+test("keeps an assignment received before the footer's startup handler", (t) => {
+	const s = session(t);
+	s.events.emit("pissbox:agent-name", { sessionId: s.manager.getSessionId(), agentName: "Aiden" });
+	s.emit("session_start");
+	assert.ok(s.rawLine().startsWith("Aiden · "));
+});
+
+test("fresh bridge and footer agree on host assignments across isolated loaders", (t) => {
+	const s = session(t, { bridge: true });
+	s.emit("session_start");
+	const [id] = readdirSync(path.join(s.mailbox, "agents"));
+	const dir = path.join(s.mailbox, "agents", id);
+	assert.deepEqual(JSON.parse(readFileSync(path.join(dir, "name-claim.json"), "utf8")), { version: 1 }, "Pi requests a name without supplying a pool");
+	assert.equal(JSON.parse(readFileSync(path.join(dir, "presence.json"), "utf8")).agent.agentName, "");
+	assert.ok(s.rawLine().startsWith("— · "), "a fresh footer waits for the host rather than inventing a name");
+	writeFileSync(path.join(dir, "name-assignment.json"), JSON.stringify({
+		version: 1, id, generation: "a".repeat(32), agentName: "Aiden",
+	}));
+	t.mock.timers.tick(100);
+	assert.ok(s.rawLine().startsWith("Aiden · "), "host assignment must replace the pending placeholder");
+	assert.equal(JSON.parse(readFileSync(path.join(dir, "presence.json"), "utf8")).agent.agentName, "Aiden");
+	s.emit("session_tree");
+	assert.ok(s.rawLine().startsWith("Aiden · "), "branch navigation preserves the assigned name");
+});
+
+test("ignores invalid and foreign-session assignments and stops listening on shutdown", (t) => {
+	const s = session(t);
+	s.emit("session_start");
+	for (const data of [null, {}, { sessionId: s.manager.getSessionId(), agentName: "\u001b[31mUnsafe" },
+		{ sessionId: "another-session", agentName: "Aiden" }]) {
+		s.events.emit("pissbox:agent-name", data);
+	}
+	assert.ok(s.rawLine().startsWith(`${s.callsign} · `));
+	s.events.emit("pissbox:agent-name", { sessionId: s.manager.getSessionId(), agentName: "Aiden" });
+	s.events.emit("pissbox:agent-name", { sessionId: "another-session", agentName: "Jasper" });
+	assert.ok(s.rawLine().startsWith("Aiden · "), "foreign assignments must not overwrite the current name");
+	s.emit("session_shutdown");
+	const writes = s.writes.length;
+	s.events.emit("pissbox:agent-name", { sessionId: s.manager.getSessionId(), agentName: "Aiden" });
+	assert.equal(s.writes.length, writes);
 });
 
 test("counts working time through turns and retries, then counts idle time while keeping completed timing fixed", (t) => {

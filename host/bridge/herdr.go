@@ -40,6 +40,26 @@ func (h *herdr) Send(ctx context.Context, e event) error {
 		State   string `json:"state,omitempty"`
 		Message string `json:"message,omitempty"`
 	}{h.pane, "pissbox:pi", "pissbox-pi", seq, e.State, e.Message}
+	if err := h.request(ctx, method, params, seq); err != nil {
+		return err
+	}
+	if e.Kind == "release" || e.AgentName == "" {
+		return nil
+	}
+	// Keep the lifecycle binding stable so release and daemon reload still work.
+	// Herd's supported presentation API accepts spaces and colons in this label.
+	metadata := struct {
+		Pane            string `json:"pane_id"`
+		Source          string `json:"source"`
+		Agent           string `json:"agent"`
+		AppliesToSource string `json:"applies_to_source"`
+		DisplayAgent    string `json:"display_agent"`
+		Seq             int64  `json:"seq"`
+	}{h.pane, "pissbox:pi", "pissbox-pi", "pissbox:pi", "pissbox: " + e.AgentName, seq}
+	return h.request(ctx, "pane.report_metadata", metadata, seq)
+}
+
+func (h *herdr) request(ctx context.Context, method string, params any, seq int64) error {
 	id := fmt.Sprintf("pissbox:%d", seq)
 	request := struct {
 		ID     string `json:"id"`

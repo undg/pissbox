@@ -377,6 +377,7 @@ type daemon struct {
 	regs      map[string]*registration
 	ctx       context.Context
 	dir       string
+	names     *nameRegistry
 	reloading bool
 	stopping  bool
 	preserve  bool
@@ -672,6 +673,11 @@ func serve(ctx context.Context, dir string) error {
 		}
 		return err
 	}
+	names, err := openNameRegistry(filepath.Join(dir, "pissbox.db"))
+	if err != nil {
+		return fmt.Errorf("cannot open host database: %w", err)
+	}
+	defer names.db.Close()
 	snapshot, err := readHandoff(dir)
 	if err != nil {
 		return err
@@ -695,7 +701,7 @@ func serve(ctx context.Context, dir string) error {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	d := &daemon{ctx: ctx, regs: make(map[string]*registration), dir: dir}
+	d := &daemon{ctx: ctx, regs: make(map[string]*registration), dir: dir, names: names}
 	if snapshot != nil {
 		for _, record := range d.adopt(snapshot.Registrations) {
 			dropAdoption(record)

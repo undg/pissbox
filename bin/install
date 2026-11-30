@@ -15,6 +15,7 @@ Environment:
   PREFIX      Installation prefix (default: $HOME/.local)
 
 Requires Make, Go 1.25+, Docker with buildx, SBX v0.54.0+, and jq.
+Agent naming uses embedded SQLite; no sqlite3 CLI or C toolchain is required.
 New sandboxes start with a static MCP gateway and no servers by default.
 Optional --secret needs SBX secret set-custom --command and --placeholder support (verified with v0.50.0).
 The base SBX version check does not verify this optional capability.

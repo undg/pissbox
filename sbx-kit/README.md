@@ -86,8 +86,11 @@ Build the host helper once with `make build-bridge` (Go 1.25+), or cross-compile
 all macOS/Linux binaries with `make build-bridge-all`. The launcher selects the matching
 prebuilt binary and registers its mailbox with one persistent daemon per host
 OS user. Agent discovery and addressed Pi-to-Pi messaging work without Herd.
-Inside a Herd pane, the launcher also binds that pane and reports sandbox Pi as
-`pissbox-pi`, including working/idle state and blocking extension UI prompts.
+Inside a Herd pane, the launcher also binds that pane and reports working/idle
+state and blocking extension UI prompts. Herd's sidebar shows `pissbox: Aiden`,
+using a unique name from the shared 50-name pool (two words only when all single
+names are occupied). The internal lifecycle binding remains `pissbox-pi`;
+`pane.report_metadata` sets the display label without affecting cleanup.
 Herd handles notifications according to its settings.
 
 Missing binaries/extensions or bridge failures warn without blocking Pi. No

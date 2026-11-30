@@ -19,13 +19,21 @@ const maxEventBytes = 2048
 var eventName = regexp.MustCompile(`^[0-9]{20}-[0-9a-f]{16}\.json$`)
 
 type event struct {
-	Version int    `json:"version"`
-	Kind    string `json:"kind"`
-	State   string `json:"state,omitempty"`
-	Message string `json:"message,omitempty"`
+	Version   int    `json:"version"`
+	Kind      string `json:"kind"`
+	State     string `json:"state,omitempty"`
+	Message   string `json:"message,omitempty"`
+	AgentName string `json:"agentName,omitempty"`
 }
 
 func (e event) validate() error {
+	if e.AgentName != "" {
+		parts := strings.Split(e.AgentName, " ")
+		if len(parts) > 2 || !simpleAgentName.MatchString(parts[0]) ||
+			(len(parts) == 2 && (!simpleAgentName.MatchString(parts[1]) || parts[0] == parts[1])) {
+			return errors.New("invalid agent callsign")
+		}
+	}
 	if e.Version != 1 || len(e.Message) > 512 || !utf8.ValidString(e.Message) ||
 		strings.IndexFunc(e.Message, unicode.IsControl) >= 0 {
 		return errors.New("invalid event version or message")

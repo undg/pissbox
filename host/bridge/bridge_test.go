@@ -161,6 +161,10 @@ func TestMailboxRejectsUnsafeEvents(t *testing.T) {
 		`{"version":1,"kind":"state","state":"idle"} {}`,
 		`{"version":1,"kind":"state","state":"idle","resume_argv":["sh"]}`,
 		`{"version":1,"kind":"state","state":"blocked","message":"\u001b[2J"}`,
+		`{"version":1,"kind":"state","state":"idle","agentName":"Aiden Aiden"}`,
+		`{"version":1,"kind":"state","state":"idle","agentName":"Aiden Jasper Leo"}`,
+		`{"version":1,"kind":"state","state":"idle","agentName":"Aiden\nJasper"}`,
+		`{"version":1,"kind":"state","state":"idle","agentName":" Aiden"}`,
 		strings.Repeat("x", maxEventBytes+1),
 	} {
 		name := queue(t, dir, 1, body)

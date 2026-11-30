@@ -5,7 +5,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import extension from "../pissbox-bridge.js";
-import { getAgentCallsign } from "./agent-identity.js";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const fixtures = process.env.PISSBOX_BRIDGE_TEST_FIXTURE_DIR || path.join(root, ".cache/test-fixtures");
@@ -23,6 +22,7 @@ function nativeSession(mailbox, mode = "rpc") {
 	const handlers = new Map();
 	const tools = new Map();
 	const messages = [];
+	const names = [];
 	let idle = true;
 	let sessionID = path.basename(mailbox);
 	let sessionName = "First";
@@ -35,6 +35,7 @@ function nativeSession(mailbox, mode = "rpc") {
 	process.env.PISSBOX_BRIDGE_DIR = mailbox;
 	try {
 		extension({
+			events: { emit(channel, data) { if (channel === "pissbox:agent-name") names.push(data); } },
 			on(name, handler) { handlers.set(name, [...(handlers.get(name) ?? []), handler]); },
 			registerTool(tool) { tools.set(tool.name, tool); },
 			sendMessage(message, options) { messages.push({ message, options, wasIdle: idle }); },
@@ -44,12 +45,20 @@ function nativeSession(mailbox, mode = "rpc") {
 		else process.env.PISSBOX_BRIDGE_DIR = previous;
 	}
 	return {
-		messages,
+		messages, names,
 		emit(name) { for (const handler of handlers.get(name) ?? []) handler({}, ctx); },
 		call(name, params = {}, signal) { return tools.get(name).execute("call", params, signal); },
 		busy(value) { idle = !value; },
 		rename(value) { sessionName = value; this.emit("session_info_changed"); },
 		replace() { this.emit("session_shutdown"); sessionID = `${path.basename(mailbox)}-replacement`; this.emit("session_start"); },
+		resume(value = sessionID) { this.emit("session_shutdown"); sessionID = value; this.emit("session_start"); },
+		assigned() {
+			try {
+				const self = this.identity();
+				const record = JSON.parse(readFileSync(path.join(mailbox, "agents", self.id, "name-assignment.json"), "utf8"));
+				return record.agentName === self.agentName;
+			} catch { return false; }
+		},
 		identity() {
 			for (const id of readdirSync(path.join(mailbox, "agents"))) {
 				try {
@@ -107,7 +116,10 @@ test("Pi tools exchange acknowledged messages, native queue options, replies and
 		const result = (await a.call("agent_list")).details;
 		selfA = result.self; selfB = result.peers?.[0]; return !!selfB;
 	});
-	const callsign = getAgentCallsign(selfB.sessionId);
+	await waitFor(() => b.identity().agentName === selfB.agentName);
+	const callsign = b.identity().agentName;
+	assert.match(callsign, /^[A-Za-z]+$/, "new agents use a single name");
+	assert.notEqual(selfA.agentName, selfB.agentName, "names are unique across mailboxes");
 	assert.equal(selfB.name, "First", "name remains the Pi session title");
 	assert.equal(selfB.agentName, callsign, "agentName carries the stable callsign separately");
 	const listing = (await a.call("agent_list")).details;
@@ -138,6 +150,28 @@ test("Pi tools exchange acknowledged messages, native queue options, replies and
 	assert.equal(renamed.id, selfB.id);
 	assert.equal(renamed.name, "Renamed task title", "name remains the session title");
 	assert.equal(renamed.agentName, callsign, "renaming the session title does not change agentName");
+});
+
+test("host name preferences survive resume and yield to an active owner", async (t) => {
+	const mailbox = daemon(t);
+	const rootA = mailbox(), rootB = mailbox();
+	const a = nativeSession(rootA), b = nativeSession(rootB);
+	t.after(() => { a.emit("session_shutdown"); b.emit("session_shutdown"); });
+	a.emit("session_start"); b.emit("session_start");
+	await waitFor(() => a.assigned() && b.assigned());
+	const first = a.identity();
+	assert.match(first.agentName, /^[A-Za-z]+$/);
+	a.resume();
+	await waitFor(() => a.identity().id !== first.id && a.assigned());
+	assert.equal(a.identity().agentName, first.agentName);
+	const sameName = a.identity().agentName;
+	a.rename("Different task title");
+	assert.equal(a.identity().agentName, sameName);
+	// Resume the same saved session while its first instance is still alive.
+	b.resume(first.sessionId);
+	await waitFor(() => b.assigned());
+	assert.notEqual(b.identity().agentName, first.agentName);
+	assert.match(b.identity().agentName, /^[A-Za-z]+$/);
 });
 
 test("clipboard_copy preserves plain text and prepares shell commands through the live host transport", async (t) => {
@@ -172,7 +206,7 @@ test("explicit steering reaches the native queue without changing peer authority
 	const a = nativeSession(rootA), b = nativeSession(rootB);
 	t.after(() => { a.emit("session_shutdown"); b.emit("session_shutdown"); });
 	a.emit("session_start"); b.emit("session_start");
-	await waitFor(async () => (await a.call("agent_list")).details.peers?.length === 1);
+	await waitFor(async () => (await a.call("agent_list")).details.peers?.length === 1 && b.assigned());
 	const target = b.identity();
 	for (const busy of [true, false]) {
 		b.busy(busy); b.emit(busy ? "agent_start" : "agent_settled");
@@ -220,6 +254,33 @@ test("replacement fences stale inboxes, cancels requests and retires the old add
 	const delivered = await a.call("agent_send", { to: b.identity().id, text: "new address" });
 	assert.equal(delivered.details.status, "queued");
 	assert.equal(b.messages.length, 1);
+});
+
+test("requests only a host name and fences unsafe, stale, and foreign assignments without rotating the address", (t) => {
+	t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.now() });
+	const mailbox = mkdtempSync(path.join(fixtures, "name-assignment-"));
+	writeReady(mailbox);
+	const s = nativeSession(mailbox);
+	t.after(() => s.emit("session_shutdown"));
+	s.emit("session_start");
+	const self = s.identity();
+	const dir = path.join(mailbox, "agents", self.id);
+	const assignment = path.join(dir, "name-assignment.json");
+	assert.equal(self.agentName, "", "Pi must not invent a fallback callsign");
+	assert.deepEqual(JSON.parse(readFileSync(path.join(dir, "name-claim.json"), "utf8")), { version: 1 });
+	const valid = { version: 1, id: self.id, generation: "a".repeat(32), agentName: "Copper-7" };
+	for (const invalid of [{ ...valid, id: "f".repeat(32) }, { ...valid, generation: "b".repeat(32) },
+		{ ...valid, agentName: "\u001b[31mUnsafe" }]) {
+		writeFileSync(assignment, JSON.stringify(invalid));
+		t.mock.timers.tick(1000);
+		assert.equal(existsSync(path.join(dir, "presence.json")), false);
+		assert.deepEqual(s.names, [], "invalid assignments must not be broadcast");
+	}
+	writeFileSync(assignment, JSON.stringify(valid));
+	t.mock.timers.tick(1000);
+	assert.equal(s.identity().id, self.id);
+	assert.equal(s.identity().agentName, "Copper-7", "Pi accepts safe labels without knowing the host's pool");
+	assert.deepEqual(s.names, [{ sessionId: self.sessionId, agentName: "Copper-7" }]);
 });
 
 test("indexed inbox delivery opens known paths without directory enumeration", async (t) => {

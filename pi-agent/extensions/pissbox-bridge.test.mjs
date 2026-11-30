@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import extension from "./pissbox-bridge.js";
@@ -18,9 +19,11 @@ function session(mode = "tui", ready = true) {
 	process.env.PISSBOX_BRIDGE_DIR = mailbox;
 	const handlers = new Map();
 	const warnings = [];
+	const bus = new EventEmitter();
 	let idle = true;
 	try {
 		extension({
+			events: bus,
 			on: (name, handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
 			registerTool() {},
 		});
@@ -36,6 +39,7 @@ function session(mode = "tui", ready = true) {
 	return {
 		mailbox,
 		warnings,
+		bus,
 		setIdle(value) { idle = value; },
 		emit(name) { for (const handler of handlers.get(name) ?? []) handler({}, ctx); },
 		events() {
@@ -71,6 +75,27 @@ test("preserves fast state transitions, nested prompts, final settlement and rel
 		{ version: 1, kind: "release" },
 	]);
 	assert.deepEqual(s.warnings, []);
+});
+
+test("publishes the assigned name even when the lifecycle state has not changed", async (t) => {
+	const s = session();
+	t.after(() => s.emit("session_shutdown"));
+	const names = [];
+	s.bus.on("pissbox:agent-name", (data) => names.push(data));
+	s.emit("session_start");
+	const [id] = readdirSync(path.join(s.mailbox, "agents"));
+	writeFileSync(path.join(s.mailbox, "agents", id, "name-assignment.json"), JSON.stringify({
+		version: 1, id, generation: "a".repeat(32), agentName: "Aiden",
+	}));
+	const deadline = Date.now() + 2000;
+	while (s.events().length < 2 && Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+	assert.equal(s.events().length, 2);
+	assert.deepEqual(s.events()[1], { version: 1, kind: "state", state: "idle", agentName: "Aiden" });
+	assert.deepEqual(names, [{ sessionId: "test", agentName: "Aiden" }], "broadcast the allocation to other extensions");
+	s.emit("session_shutdown");
+	assert.deepEqual(s.events().at(-1), { version: 1, kind: "release", agentName: "Aiden" });
 });
 
 test("does not report Herd state for headless sessions or a stale mailbox", () => {
