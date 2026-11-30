@@ -116,13 +116,14 @@ if [[ -e $CONFIG || -L $CONFIG ]]; then
 	fi
 	COMMANDS=$(printf '%s\n' "$CONFIG_JSON" | jq -r '.setup | join("\n")')
 fi
+if [[ $FINALIZE_ISOLATION == true ]]; then
+	# Mounts and secrets are ready; project command failures must not block repair.
+	printf '%s\n' "$PISSBOX_ISOLATION_DIR" > "$HOME/.pissbox/isolation-ready"
+fi
 if [[ -n $COMMANDS ]]; then
 	printf 'Running project setup from: %s\n' "$CONFIG" >&2
 	if [[ $FINALIZE_ISOLATION == false ]]; then
 		exec bash --noprofile --norc -euo pipefail -c "$COMMANDS" "$CONFIG"
 	fi
 	bash --noprofile --norc -euo pipefail -c "$COMMANDS" "$CONFIG"
-fi
-if [[ $FINALIZE_ISOLATION == true ]]; then
-	printf '%s\n' "$PISSBOX_ISOLATION_DIR" > "$HOME/.pissbox/isolation-ready"
 fi

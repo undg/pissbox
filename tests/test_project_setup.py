@@ -232,18 +232,31 @@ printf "%s\n" "$HOME" >> message
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.workspace / "marker").exists())
 
-    def test_failed_finalization_stays_unready_and_cannot_replay(self):
+    def test_failed_project_commands_leave_isolation_ready_without_replay(self):
         state = self.root / "isolation"
         state.mkdir()
         env = {"PISSBOX_ISOLATION_DIR": str(state), "SANDBOX_NAME": "assigned-name"}
         self.config.write_text('setup = ["touch started", "exit 23"]')
         result = self.run_setup(args=("--finalize-isolation",), **env)
         self.assertEqual(result.returncode, 23, result.stderr)
-        self.assertFalse((self.home / ".pissbox/isolation-ready").exists())
+        self.assertEqual((self.home / ".pissbox/isolation-ready").read_text(), str(state) + "\n")
         self.config.write_text('setup = ["touch replayed"]')
         result = self.run_setup(args=("--finalize-isolation",), **env)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.workspace / "replayed").exists())
+
+    def test_interrupted_project_commands_leave_isolation_ready(self):
+        state = self.root / "isolation"
+        state.mkdir()
+        self.config.write_text("setup = " + json.dumps([
+            'test "$(cat "$HOME/.pissbox/isolation-ready")" = "$PISSBOX_ISOLATION_DIR"',
+            'kill -INT "$$"',
+            'touch should-not-run',
+        ]))
+        result = self.run_setup(args=("--finalize-isolation",), PISSBOX_ISOLATION_DIR=str(state))
+        self.assertEqual(result.returncode, 130, result.stderr)
+        self.assertEqual((self.home / ".pissbox/isolation-ready").read_text(), str(state) + "\n")
+        self.assertFalse((self.workspace / "should-not-run").exists())
 
     def test_isolation_requires_runtime_identity_and_finalize_requires_persisted_env(self):
         state = self.root / "isolation"

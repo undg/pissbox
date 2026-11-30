@@ -140,7 +140,11 @@ dependencies but never installs them automatically.
   isolation environment plus a sandbox-local ready marker, even if current config
   removed isolation. The probe's `sbx exec` can start a stopped sandbox and run
   its existing startup hooks. Old kits without that environment pass. Quit/delete
-  never require readiness; failures need a new sandbox or explicit user deletion.
+  never require readiness. Incomplete mount/secret staging needs a new sandbox
+  or explicit user deletion; failed/interrupted project commands allow later
+  repair access without replay. Mark isolation ready before project commands.
+  Older kits with only `isolation-started` allow repair access with a warning;
+  a mismatched ready marker still blocks access.
 - On the known existing-sandbox conflict, use the name reported by SBX. Enter
   or `p` runs `sbx run --name NAME`; `c` adds `-- --continue` to resume Pi;
   `s` runs `sbx exec -it NAME bash`; `q` exits. `-s` / `--shell` skips the menu,

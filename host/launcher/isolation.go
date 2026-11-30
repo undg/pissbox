@@ -68,7 +68,11 @@ const mountProbe = `
 		`
 const readinessProbe = `
 		if [ -n "${PISSBOX_ISOLATION_DIR:-}" ]; then
-			if [ ! -f "$HOME/.pissbox/isolation-ready" ] ||
+			if [ ! -e "$HOME/.pissbox/isolation-ready" ] &&
+				[ -f "$HOME/.pissbox/isolation-started" ]; then
+				# Older kits wrote ready only after project commands succeeded.
+				echo "Project setup may be incomplete; allowing access for repair. Setup will not be replayed." >&2
+			elif [ ! -f "$HOME/.pissbox/isolation-ready" ] ||
 				[ "$(cat "$HOME/.pissbox/isolation-ready")" != "$PISSBOX_ISOLATION_DIR" ]; then
 				echo "Isolation setup is incomplete; use a new sandbox or explicitly delete this one. Setup will not be replayed." >&2
 				exit 1
@@ -85,7 +89,7 @@ func (p *processes) finishCreation(primary, state, mailbox string, paths []strin
 	if !validName.MatchString(name) {
 		return "", fail("Isolation creation returned an invalid identity; refusing sandbox actions.")
 	}
-	fmt.Fprintf(os.Stderr, "Finalizing sandbox '%s'; failures require a new sandbox or explicit deletion, not setup replay.\n", name)
+	fmt.Fprintf(os.Stderr, "Finalizing sandbox '%s'; project setup will not be replayed if it fails.\n", name)
 	primary, err = validateIsolation(primary, state, paths)
 	if err != nil {
 		return "", fail("%s", err)

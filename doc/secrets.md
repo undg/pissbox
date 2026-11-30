@@ -129,9 +129,11 @@ registrations. Manage existing registrations with `sbx secret set-custom
 --sandbox NAME ...`.
 
 SBX handles verification and refresh (`on-demand` by default), so the command
-may run again later. Registration/setup failure blocks Pi and later Pi/shell
-attaches; use a new sandbox name or explicitly delete the failed sandbox.
-Completed work and registrations are not rolled back; setup is never replayed.
+may run again later. Registration failure blocks Pi and later Pi/shell attaches;
+use a new sandbox name or explicitly delete the failed sandbox. Once registration
+succeeds, failed or interrupted project setup commands still allow later Pi/shell
+access for repair. Completed work and registrations are not rolled back; setup
+is never replayed.
 
 ## Host command safety
 

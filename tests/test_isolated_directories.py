@@ -249,19 +249,19 @@ class IsolatedDirectoriesTests(unittest.TestCase):
         self.assertNotIn("Choose [P/c/s/d/q]", result.stderr)
         self.assertTrue((self.root / "home/.pissbox/isolation-ready").exists())
 
-    def test_setup_failure_blocks_pi_and_shell_even_after_config_removal(self):
+    def test_setup_failure_allows_pi_and_shell_even_after_config_removal(self):
         self.configure(commands=["exit 23"])
         result, _ = self.launch()
         self.assertEqual(result.returncode, 23, result.stderr)
         self.config.unlink()
-        for answers in ("p", "c", "s"):
-            with self.subTest(answers=answers):
+        for answers, extra in (("p", ()), ("c", ()), ("s", ()), ("", ("--shell",))):
+            with self.subTest(answers=answers, extra=extra):
                 (self.root / "calls.jsonl").unlink()
-                result, calls = self.launch(answers=answers)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("Isolation setup is incomplete", result.stderr)
-                self.assertEqual([call[0] for call in calls], ["run", "exec"])
-                self.assertEqual(calls[-1][-1], "pissbox-readiness")
+                result, calls = self.launch(*extra, answers=answers)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([call[0] for call in calls], ["create" if extra else "run", "exec", "exec" if answers == "s" or extra else "run"])
+                self.assertEqual(calls[1][-1], "pissbox-readiness")
+                self.assertFalse((self.project / "setup-marker").exists())
         (self.root / "calls.jsonl").unlink()
         result, calls = self.launch(answers="q\n")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -305,7 +305,7 @@ class IsolatedDirectoriesTests(unittest.TestCase):
                 self.assertEqual(calls[-1], expected)
                 self.assertFalse((self.project / "setup-marker").exists())
 
-    def test_named_pending_repeat_denies_pi_shell_and_yes_without_replay(self):
+    def test_named_failed_setup_allows_pi_shell_and_yes_without_replay(self):
         self.configure(commands=["exit 23"])
         result, _ = self.launch("--name", "pending-instance")
         self.assertEqual(result.returncode, 23, result.stderr)
@@ -314,10 +314,49 @@ class IsolatedDirectoriesTests(unittest.TestCase):
             with self.subTest(choice=choice, extra=extra):
                 (self.root / "calls.jsonl").unlink()
                 result, calls = self.launch("--name", "pending-instance", *extra, answers=choice)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual([call[0] for call in calls], ["create", "exec", "exec" if choice == "s\n" else "run"])
+                self.assertFalse((self.project / "replayed").exists())
+
+    def test_older_kit_interrupted_setup_allows_repair_without_replay(self):
+        self.configure(commands=['kill -INT "$$"'])
+        result, _ = self.launch()
+        self.assertEqual(result.returncode, 130, result.stderr)
+        # Older kits left only isolation-started after failed project commands.
+        (self.root / "home/.pissbox/isolation-ready").unlink()
+        self.configure(commands=["touch replayed"])
+        for args in (("-y",), ("--shell",)):
+            with self.subTest(args=args):
+                (self.root / "calls.jsonl").unlink()
+                result, calls = self.launch(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("allowing access for repair", result.stderr)
+                self.assertEqual([call[0] for call in calls], ["create", "exec", "exec" if args == ("--shell",) else "run"])
+                self.assertFalse((self.project / "replayed").exists())
+
+    def test_unfinished_mounts_block_later_attaches(self):
+        self.configure()
+        result, _ = self.launch(TEST_ISOLATION_MOUNT_STATUS="9")
+        self.assertEqual(result.returncode, 9, result.stderr)
+        for args in (("-y",), ("--shell",)):
+            with self.subTest(args=args):
+                (self.root / "calls.jsonl").unlink()
+                result, calls = self.launch(*args)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("Isolation setup is incomplete", result.stderr)
                 self.assertEqual([call[0] for call in calls], ["create", "exec"])
-                self.assertFalse((self.project / "replayed").exists())
+                self.assertFalse((self.project / "setup-marker").exists())
+
+    def test_mismatched_ready_marker_blocks_attach_despite_started_marker(self):
+        self.configure()
+        result, _ = self.launch()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (self.root / "home/.pissbox/isolation-ready").write_text("different-creation\n")
+        (self.root / "calls.jsonl").unlink()
+        result, calls = self.launch("-y")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Isolation setup is incomplete", result.stderr)
+        self.assertEqual([call[0] for call in calls], ["create", "exec"])
 
     def test_named_conflict_must_report_the_requested_name(self):
         self.configure()

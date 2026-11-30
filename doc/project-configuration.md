@@ -54,17 +54,20 @@ macOS/SBX v0.54.0 verified ordinary and overlapping mounts and stop/start
 restoration; they did not verify the complete Go launcher flow.
 Use `pissbox`, not direct `sbx run`; `--name` is optional.
 
-During creation, setup runs only after isolated mounts are verified. Failed
-staging blocks Pi and shell attaches rather than falling back to host
-dependencies or retrying setup.
-Recover with a new sandbox name or explicitly delete the failed sandbox.
+During creation, setup runs only after isolated mounts are verified and secrets
+are registered. Failures before those steps finish block Pi and shell attaches
+rather than falling back to host dependencies. Recover from incomplete staging
+with a new sandbox name or explicitly delete the failed sandbox.
+Failed or interrupted project commands do not block later Pi or shell access;
+use that access to repair dependencies. Setup is never replayed automatically.
+Older kits with a setup-started marker also allow repair access, with a warning.
 Backing data under `PISSBOX_STATE_DIR/isolation.*` survives deletion and is not
 cleaned automatically. Do not remove it while a sandbox uses it.
 
 **Known limitation (macOS/SBX v0.54.0):** replacing a host isolated directory
 (rename, then recreate at the same path) can expose host dependencies inside the
-running sandbox, despite its saved mount registration. Attachment checks setup
-completion, not live mounts. **Stop/start the affected sandbox**, not just Pi:
+running sandbox, despite its saved mount registration. Attachment checks staging
+readiness, not live mounts. **Stop/start the affected sandbox**, not just Pi:
 both reproduction tests reattached the existing Linux data without recreation
 or reinstalling dependencies. Stopping terminates running processes; avoid
 writes through the affected path until isolation is restored.
@@ -76,7 +79,8 @@ writes through the affected path until isolation is restored.
 variables, and exports carry between commands, but not into Pi.
 
 Bash uses `errexit`, `nounset`, and `pipefail`. Failures block the initial Pi
-launch without rolling back completed work. Keep commands repeat-safe.
+launch without rolling back completed work. Run `pissbox` again to open Pi or
+`pissbox --shell` to repair the environment. Keep commands repeat-safe.
 Restarts and attaches never rerun setup. TOML literal and multiline strings
 work for shell quoting.
 
