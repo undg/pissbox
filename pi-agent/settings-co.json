@@ -9,14 +9,15 @@
     "extensions/disable-share.ts",
     "extensions/vault/index.ts"
   ],
-  "packages": [
-    "npm:@gotgenes/pi-colgrep"
-  ],
+  "packages": ["npm:@gotgenes/pi-colgrep"],
   "terminal": {
     "showTerminalProgress": true,
     "clearOnShrink": false
   },
   "showCacheMissNotices": true,
+  "notices": {
+    "cacheMisses": true
+  },
   "collapseChangelog": true,
   "quietStartup": true,
   "enableInstallTelemetry": false,
