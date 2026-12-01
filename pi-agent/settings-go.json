@@ -9,9 +9,7 @@
     "extensions/disable-share.ts",
     "extensions/vault/index.ts"
   ],
-  "packages": [
-    "npm:@gotgenes/pi-colgrep"
-  ],
+  "packages": ["npm:@gotgenes/pi-colgrep"],
   "terminal": {
     "showTerminalProgress": true,
     "clearOnShrink": false
@@ -37,11 +35,12 @@
   "theme": "system",
   "tuiMode": "regular",
   "defaultProvider": "opencode-go",
-  "defaultModel": "deepseek-v4.1-flash",
+  "defaultModel": "openai/gpt-6-luna",
   "defaultThinkingLevel": "max",
   "enabledModels": [
-    "deepseek/deepseek-flash",
-    "deepseek/deepseek-v4-pro"
+    "openai/gpt-6-luna",
+    "openai/gpt-6.1-terra",
+    "deepseek/deepseek-flash"
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:@gotgenes/pi-colgrep\",\"scope\":\"user\"}": "2.0.0"
