@@ -9,9 +9,7 @@
     "extensions/disable-share.ts",
     "extensions/vault/index.ts"
   ],
-  "packages": [
-    "npm:@gotgenes/pi-colgrep"
-  ],
+  "packages": ["npm:@gotgenes/pi-colgrep"],
   "terminal": {
     "showTerminalProgress": true,
     "clearOnShrink": false
@@ -41,13 +39,12 @@
   "theme": "system",
   "tuiMode": "regular",
   "defaultProvider": "github-copilot",
-  "defaultModel": "gpt-6.1-sol",
-  "defaultThinkingLevel": "medium",
+  "defaultModel": "gpt-6.1-terra",
+  "defaultThinkingLevel": "high",
   "enabledModels": [
     "github-copilot/gpt-6-luna",
     "github-copilot/gpt-6.1-terra",
-    "github-copilot/gpt-6.1-sol",
-    "github-copilot/claude-opus-5.5"
+    "github-copilot/gpt-6.1-sol"
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:@gotgenes/pi-colgrep\",\"scope\":\"user\"}": "2.0.0"
