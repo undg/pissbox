@@ -36,7 +36,7 @@
   "tuiMode": "regular",
   "defaultProvider": "opencode-go",
   "defaultModel": "openai/gpt-6-luna",
-  "defaultThinkingLevel": "max",
+  "defaultThinkingLevel": "high",
   "enabledModels": [
     "openai/gpt-6-luna",
     "openai/gpt-6.1-terra",
