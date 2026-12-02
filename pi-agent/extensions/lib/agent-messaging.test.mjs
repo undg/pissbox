@@ -21,6 +21,7 @@ async function waitFor(check) {
 function nativeSession(mailbox, mode = "rpc") {
 	const handlers = new Map();
 	const tools = new Map();
+	const shortcuts = new Map();
 	const messages = [];
 	const names = [];
 	let idle = true;
@@ -38,6 +39,7 @@ function nativeSession(mailbox, mode = "rpc") {
 			events: { emit(channel, data) { if (channel === "pissbox:agent-name") names.push(data); } },
 			on(name, handler) { handlers.set(name, [...(handlers.get(name) ?? []), handler]); },
 			registerTool(tool) { tools.set(tool.name, tool); },
+			registerShortcut(key, value) { shortcuts.set(key, value); },
 			sendMessage(message, options) { messages.push({ message, options, wasIdle: idle }); },
 		});
 	} finally {
@@ -48,6 +50,7 @@ function nativeSession(mailbox, mode = "rpc") {
 		messages, names,
 		emit(name) { for (const handler of handlers.get(name) ?? []) handler({}, ctx); },
 		call(name, params = {}, signal) { return tools.get(name).execute("call", params, signal); },
+		shortcut(key, ui) { return shortcuts.get(key).handler({ ...ctx, mode: "tui", ui }); },
 		busy(value) { idle = !value; },
 		rename(value) { sessionName = value; this.emit("session_info_changed"); },
 		replace() { this.emit("session_shutdown"); sessionID = `${path.basename(mailbox)}-replacement`; this.emit("session_start"); },
@@ -198,6 +201,81 @@ test("clipboard_copy preserves plain text and prepares shell commands through th
 	assert.equal(readFileSync(output, "utf8"), prepared.structuredContent.copiedText);
 	assert.match(prepared.structuredContent.copiedText, /^\(set -o pipefail; \{\nprintf 'test output'\n\} 2>&1 \| tee \/dev\/tty \| /);
 	assert.equal(prepared.structuredContent.backend, process.platform === "darwin" ? "pbcopy" : "wl-copy");
+});
+
+test("Alt+V consumes a bounded image response without exposing it as a tool call", async (t) => {
+	const mailbox = mkdtempSync(path.join(fixtures, "image-response-"));
+	writeReady(mailbox);
+	const s = nativeSession(mailbox);
+	t.after(() => s.emit("session_shutdown"));
+	s.emit("session_start");
+	const dir = path.join(mailbox, "agents", s.identity().id);
+	const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lX0AAAAASUVORK5CYII=", "base64");
+	let pasted;
+	const errors = [];
+	const operation = s.shortcut("alt+v", { pasteToEditor: (file) => { pasted = file; }, notify: (message) => errors.push(message) });
+	let name;
+	await waitFor(() => { name = readdirSync(path.join(dir, "requests")).find((entry) => entry.endsWith(".json")); return !!name; });
+	const request = JSON.parse(readFileSync(path.join(dir, "requests", name), "utf8"));
+	assert.equal(request.op, "clipboard_image");
+	writeFileSync(path.join(dir, "responses", `${request.id}.png`), image);
+	writeFileSync(path.join(dir, "responses", name), JSON.stringify({ version: 1, id: request.id, status: "ok", result: { mimeType: "image/png", size: image.length } }));
+	await operation;
+	assert.deepEqual(errors, []);
+	assert.ok(pasted);
+	t.after(() => { if (existsSync(pasted)) unlinkSync(pasted); });
+	assert.deepEqual(readFileSync(pasted), image);
+	assert.equal(existsSync(path.join(dir, "responses", `${request.id}.png`)), false);
+	assert.deepEqual(s.messages, []);
+});
+
+test("Alt+V rejects a symlinked image response without reading its target", async (t) => {
+	const mailbox = mkdtempSync(path.join(fixtures, "image-unsafe-"));
+	writeReady(mailbox);
+	const s = nativeSession(mailbox);
+	t.after(() => s.emit("session_shutdown"));
+	s.emit("session_start");
+	const dir = path.join(mailbox, "agents", s.identity().id);
+	const target = path.join(mailbox, "target");
+	writeFileSync(target, "private data");
+	const errors = [];
+	let pasted = false;
+	const operation = s.shortcut("alt+v", { pasteToEditor: () => { pasted = true; }, notify: (message) => errors.push(message) });
+	let name;
+	await waitFor(() => { name = readdirSync(path.join(dir, "requests")).find((entry) => entry.endsWith(".json")); return !!name; });
+	const request = JSON.parse(readFileSync(path.join(dir, "requests", name), "utf8"));
+	symlinkSync(target, path.join(dir, "responses", `${request.id}.png`));
+	writeFileSync(path.join(dir, "responses", name), JSON.stringify({ version: 1, id: request.id, status: "ok", result: { mimeType: "image/png", size: 12 } }));
+	await operation;
+	assert.equal(pasted, false);
+	assert.equal(errors.length, 1);
+	assert.equal(readFileSync(target, "utf8"), "private data");
+	assert.equal(existsSync(path.join(dir, "responses", `${request.id}.png`)), false);
+});
+
+test("Alt+V transfers an opted-in host image to a private sandbox file", async (t) => {
+	const tools = mkdtempSync(path.join(fixtures, "image-tools-"));
+	const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lX0AAAAASUVORK5CYII=", "base64");
+	const source = path.join(tools, "source.png");
+	writeFileSync(source, image);
+	writeFileSync(path.join(tools, "wl-paste"), '#!/bin/sh\nif [ "$1" = --list-types ]; then printf "image/png\\n"; else /bin/cat "$IMAGE_FIXTURE"; fi\n', { mode: 0o700 });
+	writeFileSync(path.join(tools, "osascript"), '#!/bin/sh\n/bin/cat "$IMAGE_BASE64"\n', { mode: 0o700 });
+	const base64 = path.join(tools, "base64");
+	writeFileSync(base64, image.toString("base64"));
+	const mailbox = daemon(t, "", { PATH: tools, WAYLAND_DISPLAY: "wayland-test", PISSBOX_CLIPBOARD_IMAGES: "1", IMAGE_FIXTURE: source, IMAGE_BASE64: base64 });
+	const root = mailbox();
+	const s = nativeSession(root);
+	t.after(() => s.emit("session_shutdown"));
+	s.emit("session_start");
+	let pasted;
+	const errors = [];
+	await s.shortcut("alt+v", { pasteToEditor: (file) => { pasted = file; }, notify: (message) => errors.push(message) });
+	assert.deepEqual(errors, []);
+	assert.ok(pasted);
+	t.after(() => { if (existsSync(pasted)) unlinkSync(pasted); });
+	assert.deepEqual(readFileSync(pasted), image);
+	assert.equal(readFileSync(pasted).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+	assert.equal(readdirSync(path.join(root, "agents", s.identity().id, "responses")).filter((name) => name.endsWith(".png")).length, 0);
 });
 
 test("explicit steering reaches the native queue without changing peer authority or the follow-up default", async (t) => {
@@ -443,7 +521,7 @@ test("lifetime observer retires a killed Pi process, not a stopped event loop", 
 	const child = spawn(process.execPath, ["--input-type=module", "-e", `
 		import { registerMessaging } from ${JSON.stringify(module)};
 		const handlers = new Map();
-		registerMessaging({ on: (name, handler) => handlers.set(name, handler), registerTool() {} }, ${JSON.stringify(mailbox)});
+		registerMessaging({ on: (name, handler) => handlers.set(name, handler), registerTool() {}, registerShortcut() {} }, ${JSON.stringify(mailbox)});
 		handlers.get("session_start")({}, { cwd: "/workspace", hasUI: false, isIdle: () => true,
 			sessionManager: { getSessionId: () => "crash-test", getSessionName: () => "Crash test" } });
 		setInterval(() => {}, 1000);

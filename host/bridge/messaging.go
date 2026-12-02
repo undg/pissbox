@@ -137,6 +137,7 @@ type messageRouter struct {
 	githubResults    chan githubResult
 	clipboardJobs    chan clipboardJob
 	clipboardResults chan clipboardResult
+	clipboardImages  []clipboardImageFile
 }
 
 func randomID() string {
@@ -343,6 +344,7 @@ func (a *liveAgent) listedIdentity() agentIdentity {
 	return identity
 }
 func (r *messageRouter) retire(a *liveAgent) {
+	r.cleanClipboardImages(time.Now(), a.identity.ID)
 	delete(r.agents, a.identity.ID)
 	r.retired[a.identity.ID] = true
 	for id, p := range r.pending {
@@ -423,7 +425,7 @@ func (r *messageRouter) requests(a *liveAgent) {
 			continue
 		}
 		switch req.Op {
-		case "clipboard_copy":
+		case "clipboard_copy", "clipboard_image":
 			if r.queueClipboard(a, req, &response) {
 				continue
 			}
@@ -603,6 +605,7 @@ func (d *daemon) runMessaging(ctx context.Context) {
 	r := messageRouter{names: d.names, agents: make(map[string]*liveAgent), retired: make(map[string]bool), pending: make(map[string]*pendingMessage)}
 	warned := false
 	defer func() {
+		r.cleanClipboardImages(time.Now(), "*")
 		for _, a := range r.agents {
 			a.root.Close()
 		}
@@ -627,9 +630,13 @@ func (d *daemon) runMessaging(ctx context.Context) {
 			}
 		case result := <-r.clipboardResults:
 			if a := r.agents[result.agent]; a != nil {
+				if result.response.Status == "ok" && result.image != nil {
+					r.publishClipboardImage(a, &result)
+				}
 				r.respond(a, result.response)
 			}
 		case now := <-ticker.C:
+			r.cleanClipboardImages(now, "")
 			err := r.discover(d, now)
 			if err == nil {
 				err = r.assignNames()

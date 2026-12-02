@@ -164,6 +164,7 @@ func TestCopyUsesCurrentHostDesktopAndValidatesBoundary(t *testing.T) {
 	t.Setenv("WAYLAND_DISPLAY", "wayland-7")
 	t.Setenv("XDG_RUNTIME_DIR", "/run/test-7")
 	t.Setenv("XAUTHORITY", "auth-7")
+	t.Setenv("PISSBOX_CLIPBOARD_IMAGES", "")
 	want := &DesktopEnvironment{Display: ":7", WaylandDisplay: "wayland-7", RuntimeDir: "/run/test-7", Xauthority: "auth-7"}
 	if got := CurrentDesktop(); *got != *want {
 		t.Fatalf("desktop = %+v, want %+v", got, want)

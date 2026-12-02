@@ -90,6 +90,41 @@ func TestClipboardQueueValidationAndOverload(t *testing.T) {
 	}
 }
 
+func TestClipboardImageRequiresHostOptInAndCleansTransfer(t *testing.T) {
+	mailbox, root := fixture(t)
+	if err := publishRecord(root, "generation", randomID()); err != nil {
+		t.Fatal(err)
+	}
+	a := newSimulatedAgent(t, mailbox)
+	live := &liveAgent{identity: agentIdentity{ID: a.id}, root: a.root, requests: make(map[string]*agentResponse)}
+	r := messageRouter{clipboardJobs: make(chan clipboardJob, 1)}
+	id := a.request(t, agentRequest{Op: "clipboard_image"})
+	r.requests(live)
+	if got := a.response(t, id); got.Status != "failed" || !strings.Contains(got.Error, "disabled") {
+		t.Fatal(got)
+	}
+	live.desktop = &clipboard.DesktopEnvironment{AllowImages: true}
+	id = a.request(t, agentRequest{Op: "clipboard_image"})
+	r.requests(live)
+	job := <-r.clipboardJobs
+	if !job.image || job.id != id || job.desktop != live.desktop {
+		t.Fatal(job)
+	}
+	result := clipboardResult{agent: a.id, response: agentResponse{Version: 1, ID: id, Status: "ok"}, image: []byte("test image")}
+	r.publishClipboardImage(live, &result)
+	if result.response.Status != "ok" {
+		t.Fatal(result.response)
+	}
+	name := filepath.Join(a.dir, "responses", id+".png")
+	if data, err := os.ReadFile(name); err != nil || string(data) != "test image" {
+		t.Fatal("image transfer not published", err)
+	}
+	r.cleanClipboardImages(time.Now().Add(time.Minute), "")
+	if _, err := os.Stat(name); !os.IsNotExist(err) || len(r.clipboardImages) != 0 {
+		t.Fatal("image transfer was not cleaned", err)
+	}
+}
+
 func TestExpiredClipboardJobNeverExecutes(t *testing.T) {
 	t.Setenv("PATH", clipboardDirectory(t))
 	ctx, cancel := context.WithCancel(context.Background())

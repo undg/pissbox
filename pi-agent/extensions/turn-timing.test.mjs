@@ -44,6 +44,7 @@ function session(t, { mode = "tui", width = 100, manager = SessionManager.inMemo
 		on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
 		appendEntry: (type, data) => manager.appendCustomEntry(type, data),
 		registerTool() {},
+		registerShortcut() {},
 	};
 	let mailbox;
 	if (bridge) {

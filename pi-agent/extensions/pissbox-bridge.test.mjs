@@ -26,6 +26,7 @@ function session(mode = "tui", ready = true) {
 			events: bus,
 			on: (name, handler) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
 			registerTool() {},
+			registerShortcut() {},
 		});
 	} finally {
 		if (previous === undefined) delete process.env.PISSBOX_BRIDGE_DIR;

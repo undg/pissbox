@@ -1,5 +1,5 @@
-// Package clipboard provides write-only host clipboard access through fixed
-// desktop commands. It has no dependency on Pi, mailbox transport, or launchers.
+// Package clipboard provides host clipboard access through fixed desktop
+// commands. It has no dependency on Pi, mailbox transport, or launchers.
 package clipboard
 
 import (
@@ -22,11 +22,16 @@ type DesktopEnvironment struct {
 	WaylandDisplay string `json:"waylandDisplay"`
 	RuntimeDir     string `json:"runtimeDir"`
 	Xauthority     string `json:"xauthority"`
+	AllowImages    bool   `json:"allowImages,omitempty"`
 }
 
 // CurrentDesktop captures the current process's graphical-session environment.
 func CurrentDesktop() *DesktopEnvironment {
-	return &DesktopEnvironment{os.Getenv("DISPLAY"), os.Getenv("WAYLAND_DISPLAY"), os.Getenv("XDG_RUNTIME_DIR"), os.Getenv("XAUTHORITY")}
+	return &DesktopEnvironment{
+		Display: os.Getenv("DISPLAY"), WaylandDisplay: os.Getenv("WAYLAND_DISPLAY"),
+		RuntimeDir: os.Getenv("XDG_RUNTIME_DIR"), Xauthority: os.Getenv("XAUTHORITY"),
+		AllowImages: os.Getenv("PISSBOX_CLIPBOARD_IMAGES") == "1",
+	}
 }
 
 func (e *DesktopEnvironment) environ() []string {

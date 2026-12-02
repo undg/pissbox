@@ -5,6 +5,7 @@ import {
 	readSync, opendirSync, renameSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { isAgentCallsign } from "./agent-identity.js";
 import { registerVaultTools } from "./vault-tools.js";
@@ -13,6 +14,7 @@ import { registerClipboardTool } from "./clipboard-tools.js";
 
 const MAX_RECORD = 32 * 1024;
 const MAX_TEXT = 16 * 1024;
+const MAX_IMAGE = 10 * 1024 * 1024;
 const ID = /^[0-9a-f]{32}$/;
 const newID = () => randomBytes(16).toString("hex");
 const identitySchema = {
@@ -293,7 +295,7 @@ export function registerMessaging(pi, mailbox, onName = () => {}) {
 	pi.on("ui_prompt_start", (_event, ctx) => { prompts++; heartbeat(ctx); });
 	pi.on("ui_prompt_end", (_event, ctx) => { prompts = Math.max(0, prompts - 1); heartbeat(ctx); });
 
-	function request(op, params, signal) {
+	function request(op, params, signal, consume) {
 		const instance = current;
 		if (!instance || instance.unavailable || ready(mailbox) !== instance.generation) throw new Error("Agent messaging bridge unavailable; reconnecting automatically");
 		if (signal?.aborted) throw new Error("Agent messaging request cancelled");
@@ -310,10 +312,13 @@ export function registerMessaging(pi, mailbox, onName = () => {}) {
 			const pending = {
 				deadline: Date.now() + 12000,
 				finish(response) {
-					cleanup();
-					if (response.status === "failed" || response.status === "indeterminate") {
-						reject(new Error(JSON.stringify(response)));
-					} else resolve({ content: [{ type: "text", text: JSON.stringify(response) }], details: response, structuredContent: response });
+					try {
+						if (response.status === "failed" || response.status === "indeterminate") {
+							reject(new Error(JSON.stringify(response)));
+						} else if (consume) resolve(consume(response, instance));
+						else resolve({ content: [{ type: "text", text: JSON.stringify(response) }], details: response, structuredContent: response });
+					} catch (error) { reject(error); }
+					finally { cleanup(); }
 				},
 				fail(message) { cleanup(); reject(new Error(`${message} (request ${id})`)); },
 			};
@@ -327,6 +332,37 @@ export function registerMessaging(pi, mailbox, onName = () => {}) {
 	registerVaultTools(pi, request);
 	registerGitHubTools(pi, request);
 	registerClipboardTool(pi, request);
+	pi.registerShortcut("alt+v", {
+		description: "Paste a host clipboard image",
+		async handler(ctx) {
+			if (ctx.mode !== "tui") return;
+			try {
+				const image = await request("clipboard_image", {}, undefined, (response, instance) => {
+					const file = path.join(instance.responses, `${response.id}.png`);
+					try {
+						if (response.result?.mimeType !== "image/png" || !Number.isSafeInteger(response.result.size) ||
+							response.result.size <= 0 || response.result.size > MAX_IMAGE) throw new Error("Invalid image response");
+						directory(instance.responses);
+						const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+						try {
+							const info = fstatSync(fd);
+							if (!info.isFile() || info.size !== response.result.size) throw new Error("Invalid clipboard image file");
+							const data = Buffer.alloc(info.size + 1);
+							let count = 0, n;
+							while (count < data.length && (n = readSync(fd, data, count, data.length - count, null))) count += n;
+							if (count !== info.size || !data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error("Invalid clipboard image data");
+							return data.subarray(0, count);
+						} finally { closeSync(fd); }
+					} finally { remove(file); }
+				});
+				const file = path.join(tmpdir(), `pi-clipboard-${newID()}.png`);
+				writeFileSync(file, image, { flag: "wx", mode: 0o600 });
+				ctx.ui.pasteToEditor(file);
+			} catch (error) {
+				ctx.ui.notify(`Cannot paste host clipboard image: ${error.message}`, "error");
+			}
+		},
+	});
 	// JSON Schema is also the wire representation used by Pi's TypeBox tools.
 	pi.registerTool({
 		name: "agent_list", label: "Agent list",
