@@ -34,6 +34,7 @@ Use when writing, reviewing, or refactoring tests.
 - Do not test implementation details when observable behavior is enough.
 - Do not make readers trace mutations to discover the crucial mock or date values.
 - Avoid fragile tests that assert irrelevant structure or exact incidental formatting.
+- Prefer stable, non-copy identifiers for interaction targets (for example, `data-testid` in web UIs or equivalent automation IDs on other platforms). Do not select controls using duplicated incidental display text. When a query or assertion needs a label or message, share an exported constant or message object between implementation and tests instead of repeating the string. Assert literal wording only when that exact wording is part of the behavior contract; copy-only changes should not break unrelated behavior tests.
 - When few expected are in the same test, put on the top the one that will fail with most useful informations in
   reporter.
 
