@@ -19,6 +19,33 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
+func TestGlobalClipboardImageSetting(t *testing.T) {
+	for _, tc := range []struct {
+		text       string
+		set, value bool
+	}{
+		{"", false, false},
+		{"[clipboard]", false, false},
+		{"[clipboard]\nimages = true", true, true},
+		{"[clipboard]\nimages = false", true, false},
+	} {
+		settings, err := parseSettings([]byte(tc.text))
+		if err != nil {
+			t.Errorf("config %q: %v", tc.text, err)
+			continue
+		}
+		got := settings.Clipboard.Images
+		if (got != nil) != tc.set || (got != nil && *got != tc.value) {
+			t.Errorf("config %q: images=%v", tc.text, got)
+		}
+	}
+	for _, text := range []string{"clipboard = []", "[clipboard]\nimages = 'false'", "[clipboard]\nimage = false"} {
+		if _, err := parseSettings([]byte(text)); err == nil {
+			t.Errorf("invalid config accepted: %q", text)
+		}
+	}
+}
+
 func TestPathResolutionAndEmptyOverride(t *testing.T) {
 	cwd := t.TempDir()
 	explicit, err := Path("nested/config.toml", cwd)

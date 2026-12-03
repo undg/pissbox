@@ -6,6 +6,17 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "clipboard": {
+      "description": "Host clipboard access for each launch.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "images": {
+          "description": "Allow sandbox processes to read host clipboard images; defaults to true.",
+          "type": "boolean"
+        }
+      }
+    },
     "network": {
       "description": "Additional network permissions for new sandboxes. Block rules take precedence over allow rules, including kit defaults.",
       "type": "object",

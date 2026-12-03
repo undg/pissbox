@@ -183,13 +183,14 @@ func controlCLI(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		return errors.New("expected ensure, register, reconnect, unregister, status, reload, or stop")
 	}
 	if args[0] == "--help" || args[0] == "-h" {
-		fmt.Fprintln(stdout, "Usage: go-bridge {ensure|status|stop|reload|register|reconnect|unregister}\nregister/reconnect --mailbox DIR --owner-pid PID [--herdr-socket PATH --herdr-pane ID]\nunregister --id ID\nRuntime: per-user cache/pissbox/bridge; override PISSBOX_BRIDGE_RUNTIME_DIR.")
+		fmt.Fprintln(stdout, "Usage: go-bridge {ensure|status|stop|reload|register|reconnect|unregister}\nregister/reconnect --mailbox DIR --owner-pid PID [--herdr-socket PATH --herdr-pane ID] [--no-clipboard-images]\nunregister --id ID\nRuntime: per-user cache/pissbox/bridge; override PISSBOX_BRIDGE_RUNTIME_DIR.")
 		return nil
 	}
 	op := args[0]
 	flags := flag.NewFlagSet(op, flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	req := controlRequest{Op: op}
+	var disableClipboardImages bool
 	if op == "register" || op == "reconnect" {
 		req.Desktop = clipboard.CurrentDesktop()
 	}
@@ -199,6 +200,7 @@ func controlCLI(ctx context.Context, args []string, stdout, stderr io.Writer) er
 		flags.StringVar(&req.Socket, "herdr-socket", "", "host Herd socket")
 		flags.StringVar(&req.Pane, "herdr-pane", "", "host Herd pane")
 		flags.IntVar(&req.Owner, "owner-pid", 0, "launcher PID")
+		flags.BoolVar(&disableClipboardImages, "no-clipboard-images", false, "disable host clipboard image reads")
 	case "unregister":
 		flags.StringVar(&req.ID, "id", "", "opaque registration ID")
 	case "ensure", "status", "stop", "reload", "serve":
@@ -210,6 +212,9 @@ func controlCLI(ctx context.Context, args []string, stdout, stderr io.Writer) er
 			return nil
 		}
 		return err
+	}
+	if req.Desktop != nil && disableClipboardImages {
+		req.Desktop.AllowImages = false
 	}
 	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")

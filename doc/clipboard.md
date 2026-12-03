@@ -67,17 +67,11 @@ There is no OSC 52, Windows, arbitrary command, or clipboard-read fallback for
 These helpers are optional: the installer neither checks nor installs them.
 The rest of the bridge still works when clipboard support is unavailable.
 
-## Prototype: paste an image into Pi
+## Paste an image into Pi
 
-Image reads are **disabled by default**. Rebuild and reload the host bridge as
-shown below, then start or reattach Pissbox from the host with:
-
-```bash
-PISSBOX_CLIPBOARD_IMAGES=1 pissbox
-```
-
-Copy a screenshot, then press `Alt+V` in Pi. The terminal must pass the Alt key
-through to Pi (on macOS, Option may need to be configured as Meta). The shortcut
+Host clipboard image reads are **enabled by default**. Copy a screenshot, then
+press `Alt+V` in Pi. The terminal must pass the Alt key through to Pi (on macOS,
+Option may need to be configured as Meta). The shortcut
 inserts the sandbox-local image path into the editor; add your question and ask
 Pi to read it. This matches Pi's built-in image-paste behavior. It does **not**
 show an inline image preview in your message. Images shown by agent tools are
@@ -89,20 +83,36 @@ Linux it needs host `wl-paste` (Wayland) or `xclip` (X11); these are optional
 host dependencies, not installed by Pissbox. If the bridge is unavailable or
 clipboard data is not a supported image, Pi shows an error. Text paste is unchanged.
 
-**Security:** the environment variable grants clipboard-image reads to the
-entire launch mailbox, not just to the `Alt+V` shortcut. A sandbox process can
-forge requests, and sandboxes sharing writable state can access each other's
-mailboxes. Do not opt in for untrusted sandbox workloads. The bridge does not
-read clipboard text. The transferred image is temporarily stored in the shared
-mailbox and removed after consumption or after 20 seconds, on orderly agent
+**Security:** image reads are available to the entire launch mailbox, not just
+to the `Alt+V` shortcut. A sandbox process can forge requests, and sandboxes
+sharing writable state can access each other's mailboxes. Disable image access
+for all launches that share writable state with untrusted workloads. The bridge
+does not read clipboard text. The transferred image is temporarily stored in the
+shared mailbox and removed after consumption or after 20 seconds, on orderly agent
 retirement, or bridge shutdown. An abrupt daemon crash can leave a file there.
 The sandbox image copy remains in its temporary directory, like Pi's native
 clipboard paste. The image may also enter the conversation if Pi reads it.
 
-## Setup and lifecycle
+## Configuration and lifecycle
+
+To disable image reads for new launches and reattachments, add this to the
+host global config (`PISSBOX_CONFIG`, or `${XDG_CONFIG_HOME:-$HOME/.config}/pissbox/config.toml`):
+
+```toml
+[clipboard]
+images = false
+```
+
+Omit the setting or set it to `true` to enable reads. The old
+`PISSBOX_CLIPBOARD_IMAGES` environment variable is no longer used. Each launcher
+captures the setting at startup; changing it does not change existing launches. Reattach each
+launch to apply changes, including when disabling access.
+
+After upgrading from the opt-in prototype, rebuild the host launcher and bridge,
+reload the daemon, and reattach from the host:
 
 ```bash
-make build-bridge
+make build-launcher build-bridge
 bin/pissbox --bridge-reload
 ```
 
@@ -112,10 +122,10 @@ Launchers already running an older bridge client need a new launcher attach to
 supply per-launch desktop settings.
 
 Each host registration captures `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_RUNTIME_DIR`,
-`XAUTHORITY`, and the `PISSBOX_CLIPBOARD_IMAGES=1` opt-in from its host bridge
-client, not the sandbox. These values stay on the host and survive daemon reloads.
-Different launches can use different graphical sessions without inheriting the first launch's desktop. Reattach from
-the correct host graphical session if these values change. Helpers still inherit
+`XAUTHORITY`, and its launcher's clipboard image setting from the host, not the
+sandbox. These values stay on the host and survive daemon reloads.
+Different launches can use different graphical sessions without inheriting the
+first launch's desktop. Reattach from the correct host graphical session if these values change. Helpers still inherit
 the daemon's host `PATH`; reload the bridge from the correct host environment if
 that path changes.
 

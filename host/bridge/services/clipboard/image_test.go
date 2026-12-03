@@ -21,7 +21,7 @@ func testPNG(t *testing.T) []byte {
 	return data.Bytes()
 }
 
-func TestReadImageUsesOptedInHostDesktop(t *testing.T) {
+func TestReadImageUsesAllowedHostDesktop(t *testing.T) {
 	dir := clipboardDirectory(t)
 	t.Setenv("PATH", dir)
 	data := testPNG(t)
@@ -75,14 +75,11 @@ func TestReadImageUsesOptedInHostDesktop(t *testing.T) {
 	}
 }
 
-func TestImageOptInComesFromHostEnvironment(t *testing.T) {
-	for _, tc := range []struct {
-		value string
-		want  bool
-	}{{"", false}, {"true", false}, {"1", true}} {
-		t.Setenv("PISSBOX_CLIPBOARD_IMAGES", tc.value)
-		if got := CurrentDesktop().AllowImages; got != tc.want {
-			t.Fatalf("opt-in %q = %v", tc.value, got)
+func TestImagesAreEnabledByDefaultRegardlessOfLegacyEnvironment(t *testing.T) {
+	for _, value := range []string{"", "0", "1"} {
+		t.Setenv("PISSBOX_CLIPBOARD_IMAGES", value)
+		if !CurrentDesktop().AllowImages {
+			t.Fatalf("legacy environment %q disabled images", value)
 		}
 	}
 }

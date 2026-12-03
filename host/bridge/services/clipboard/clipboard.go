@@ -30,7 +30,7 @@ func CurrentDesktop() *DesktopEnvironment {
 	return &DesktopEnvironment{
 		Display: os.Getenv("DISPLAY"), WaylandDisplay: os.Getenv("WAYLAND_DISPLAY"),
 		RuntimeDir: os.Getenv("XDG_RUNTIME_DIR"), Xauthority: os.Getenv("XAUTHORITY"),
-		AllowImages: os.Getenv("PISSBOX_CLIPBOARD_IMAGES") == "1",
+		AllowImages: true,
 	}
 }
 

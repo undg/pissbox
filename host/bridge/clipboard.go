@@ -75,7 +75,7 @@ func (r *messageRouter) startClipboardWorker(ctx context.Context) <-chan struct{
 func (r *messageRouter) queueClipboard(a *liveAgent, req agentRequest, response *agentResponse) bool {
 	if req.Op == "clipboard_image" {
 		if a.desktop == nil || !a.desktop.AllowImages {
-			response.Error = "host clipboard image access is disabled; launch with PISSBOX_CLIPBOARD_IMAGES=1"
+			response.Error = "host clipboard image access is disabled for this launch; check [clipboard] images in the host config and reattach"
 			return false
 		}
 		if r.clipboardJobs == nil {

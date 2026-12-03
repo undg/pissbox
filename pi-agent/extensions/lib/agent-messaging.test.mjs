@@ -89,9 +89,9 @@ function daemon(t, configText = "", extraEnv = {}) {
 		cli("stop");
 		await waitFor(() => !existsSync(path.join(dir, "control.sock")));
 	});
-	const create = () => {
+	const create = (...options) => {
 		const mailbox = mkdtempSync(path.join(fixtures, "message-root-"));
-		cli("register", "--mailbox", mailbox, "--owner-pid", String(process.pid));
+		cli("register", "--mailbox", mailbox, "--owner-pid", String(process.pid), ...options);
 		return mailbox;
 	};
 	create.cli = cli;
@@ -253,7 +253,7 @@ test("Alt+V rejects a symlinked image response without reading its target", asyn
 	assert.equal(existsSync(path.join(dir, "responses", `${request.id}.png`)), false);
 });
 
-test("Alt+V transfers an opted-in host image to a private sandbox file", async (t) => {
+test("Alt+V transfers host images by default and respects per-launch opt-out", async (t) => {
 	const tools = mkdtempSync(path.join(fixtures, "image-tools-"));
 	const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lX0AAAAASUVORK5CYII=", "base64");
 	const source = path.join(tools, "source.png");
@@ -262,7 +262,7 @@ test("Alt+V transfers an opted-in host image to a private sandbox file", async (
 	writeFileSync(path.join(tools, "osascript"), '#!/bin/sh\n/bin/cat "$IMAGE_BASE64"\n', { mode: 0o700 });
 	const base64 = path.join(tools, "base64");
 	writeFileSync(base64, image.toString("base64"));
-	const mailbox = daemon(t, "", { PATH: tools, WAYLAND_DISPLAY: "wayland-test", PISSBOX_CLIPBOARD_IMAGES: "1", IMAGE_FIXTURE: source, IMAGE_BASE64: base64 });
+	const mailbox = daemon(t, "", { PATH: tools, WAYLAND_DISPLAY: "wayland-test", IMAGE_FIXTURE: source, IMAGE_BASE64: base64 });
 	const root = mailbox();
 	const s = nativeSession(root);
 	t.after(() => s.emit("session_shutdown"));
@@ -276,6 +276,27 @@ test("Alt+V transfers an opted-in host image to a private sandbox file", async (
 	assert.deepEqual(readFileSync(pasted), image);
 	assert.equal(readFileSync(pasted).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
 	assert.equal(readdirSync(path.join(root, "agents", s.identity().id, "responses")).filter((name) => name.endsWith(".png")).length, 0);
+
+	const disabledRoot = mailbox("--no-clipboard-images");
+	const disabled = nativeSession(disabledRoot);
+	t.after(() => disabled.emit("session_shutdown"));
+	disabled.emit("session_start");
+	const disabledErrors = [];
+	const ui = { pasteToEditor: () => assert.fail("disabled image pasted"), notify: (message) => disabledErrors.push(message) };
+	await disabled.shortcut("alt+v", ui);
+	assert.match(disabledErrors.pop(), /image access is disabled/);
+	mailbox.cli("reload");
+	await disabled.shortcut("alt+v", ui);
+	assert.match(disabledErrors.pop(), /image access is disabled/);
+	let pastedAfterReload;
+	await s.shortcut("alt+v", { pasteToEditor: (file) => { pastedAfterReload = file; }, notify: (message) => errors.push(message) });
+	assert.deepEqual(errors, []);
+	assert.ok(pastedAfterReload);
+	t.after(() => { if (existsSync(pastedAfterReload)) unlinkSync(pastedAfterReload); });
+	assert.deepEqual(readFileSync(pastedAfterReload), image);
+	mailbox.cli("reconnect", "--mailbox", disabledRoot, "--owner-pid", String(process.pid), "--no-clipboard-images");
+	await disabled.shortcut("alt+v", ui);
+	assert.match(disabledErrors.pop(), /image access is disabled/);
 });
 
 test("explicit steering reaches the native queue without changing peer authority or the follow-up default", async (t) => {

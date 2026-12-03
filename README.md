@@ -309,8 +309,9 @@ The write-only `clipboard_copy({ text })` tool copies text to your host clipboar
 using `pbcopy`, `wl-copy`, `xclip`, or `xsel`, with platform-aware fallback. Agents
 are instructed to copy a single command for you automatically; `shellCommand: true`
 prepares a Bash/zsh wrapper that displays output and copies it back for your reply.
-The bridge never executes that command. An opt-in `Alt+V` prototype can also
-paste a host clipboard image into Pi; see [host clipboard](doc/clipboard.md).
+The bridge never executes that command. `Alt+V` can also paste a host clipboard
+image into Pi; reads are enabled by default and can be disabled in host config.
+See [host clipboard](doc/clipboard.md) for security details.
 
 The bridge also provides shared host-only Markdown vaults through `vault_*`
 tools and the `vault-manager` skill. Configure `[vault.<name>]` tables in the
@@ -412,7 +413,7 @@ validates the kit with SBX and requires Docker sign-in.
 ## Guides
 
 - [Read-only GitHub PR and CI tools through the host bridge](doc/github.md)
-- [Host clipboard copying and opt-in image paste](doc/clipboard.md)
+- [Host clipboard copying and image paste](doc/clipboard.md)
 - [Usage, settings, and sandbox lifecycle](sbx-kit/README.md)
 - [Image builds, optional CA, and bundled search model](sbx-kit/README.image.md)
 - [Shared Linux tool state](sbx-kit/SHARED-DIRECTORIES.md)

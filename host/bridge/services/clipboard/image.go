@@ -57,14 +57,14 @@ func imageCommand(ctx context.Context, desktop *DesktopEnvironment, limit int, a
 	return out.Bytes(), nil
 }
 
-// ReadImage reads only PNG image data when the host registration opted in.
+// ReadImage reads only PNG image data when the host registration allows it.
 func ReadImage(ctx context.Context, desktop *DesktopEnvironment) ([]byte, error) {
 	return readImage(ctx, runtime.GOOS, desktop)
 }
 
 func readImage(ctx context.Context, platform string, desktop *DesktopEnvironment) ([]byte, error) {
 	if desktop == nil || !desktop.AllowImages {
-		return nil, errors.New("host clipboard image access is disabled; launch with PISSBOX_CLIPBOARD_IMAGES=1")
+		return nil, errors.New("host clipboard image access is disabled for this launch; check [clipboard] images in the host config and reattach")
 	}
 	var data []byte
 	var err error

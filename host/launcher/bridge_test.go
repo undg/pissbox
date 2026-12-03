@@ -136,6 +136,46 @@ func TestBridgeHerdBindingAndResourceRefusal(t *testing.T) {
 		})
 	}
 }
+
+func TestClipboardImageConfigReachesEveryBridgeRegistration(t *testing.T) {
+	for _, tc := range []struct {
+		name, config, project, input string
+		env                          map[string]string
+		disabled                     bool
+	}{
+		{name: "default"},
+		{name: "explicit enabled", config: "[clipboard]\nimages = true\n"},
+		{name: "disabled", config: "[clipboard]\nimages = false\n", disabled: true},
+		{name: "disabled on attach", config: "[clipboard]\nimages = false\n", env: map[string]string{"CONFLICT": "1"}, input: "p", disabled: true},
+		{name: "disabled after staged creation", config: "[clipboard]\nimages = false\n", project: "isolated_directories = ['deps']\n", disabled: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.bridge()
+			f.write(f.userConfig, tc.config)
+			if tc.project != "" {
+				f.config(tc.project)
+			}
+			out, status, calls := f.launch(tc.input, tc.env)
+			if status != 0 {
+				t.Fatalf("status %d: %s", status, out)
+			}
+			registrations := 0
+			for _, call := range calls {
+				if len(call) >= 2 && call[0] == "bridge" && call[1] == "register" {
+					registrations++
+					if got := strings.Contains(strings.Join(call, " "), "--no-clipboard-images"); got != tc.disabled {
+						t.Fatalf("unexpected image permission: %v", call)
+					}
+				}
+			}
+			if registrations == 0 {
+				t.Fatalf("no bridge registration: %v", calls)
+			}
+		})
+	}
+}
+
 func TestBridgeStopBypassesConfigSettingsAndSandbox(t *testing.T) {
 	f := newFixture(t)
 	f.bridge()

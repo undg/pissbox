@@ -175,7 +175,7 @@ func run(root, host string, args []string) int {
 		defer os.RemoveAll(kit)
 		sbxArgs = append(sbxArgs, "--kit", kit)
 	}
-	bridge := registration{processes: p}
+	bridge := registration{processes: p, disableClipboardImages: global.Clipboard.Images != nil && !*global.Clipboard.Images}
 	defer bridge.stop()
 	isolation := ""
 	if staged {

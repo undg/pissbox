@@ -14,11 +14,12 @@ import (
 )
 
 type registration struct {
-	binary, id, mailbox string
-	env                 []string
-	processes           *processes
-	cancel              context.CancelFunc
-	done                chan struct{}
+	binary, id, mailbox    string
+	env                    []string
+	processes              *processes
+	cancel                 context.CancelFunc
+	done                   chan struct{}
+	disableClipboardImages bool
 }
 
 func bridgeBinary(root string) string {
@@ -120,6 +121,9 @@ func (r *registration) start(root, pi, state string) {
 	r.binary = binary
 	args := append([]string{"register", "--mailbox", mailbox}, herd...)
 	args = append(args, "--owner-pid", strconv.Itoa(os.Getpid()))
+	if r.disableClipboardImages {
+		args = append(args, "--no-clipboard-images")
+	}
 	id, status := r.processes.capture(binary, args, nil)
 	if status == 0 && id != "" {
 		r.id = id

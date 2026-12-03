@@ -90,7 +90,7 @@ func TestClipboardQueueValidationAndOverload(t *testing.T) {
 	}
 }
 
-func TestClipboardImageRequiresHostOptInAndCleansTransfer(t *testing.T) {
+func TestClipboardImageRequiresHostPermissionAndCleansTransfer(t *testing.T) {
 	mailbox, root := fixture(t)
 	if err := publishRecord(root, "generation", randomID()); err != nil {
 		t.Fatal(err)

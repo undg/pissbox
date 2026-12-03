@@ -120,8 +120,14 @@ func Load(path string) ([]Secret, error) {
 
 // Settings contains validated host-wide launcher configuration.
 type Settings struct {
-	Secrets []Secret
-	Network Network
+	Secrets   []Secret
+	Network   Network
+	Clipboard Clipboard
+}
+
+// Clipboard controls host clipboard image access for each launch. Images default to enabled.
+type Clipboard struct {
+	Images *bool `toml:"images"`
 }
 
 // Network adds egress permissions to the base kit. Block rules take precedence.
@@ -148,9 +154,10 @@ func LoadSettings(path string) (*Settings, error) {
 }
 
 type document struct {
-	Secrets map[string]entry `toml:"secrets"`
-	Vaults  map[string]Vault `toml:"vault"`
-	Network Network          `toml:"network"`
+	Secrets   map[string]entry `toml:"secrets"`
+	Vaults    map[string]Vault `toml:"vault"`
+	Network   Network          `toml:"network"`
+	Clipboard Clipboard        `toml:"clipboard"`
 }
 
 type entry struct {
@@ -216,5 +223,5 @@ func parseSettings(data []byte) (*Settings, error) {
 		secrets = append(secrets, secret)
 	}
 	sort.Slice(secrets, func(i, j int) bool { return secrets[i].Env < secrets[j].Env })
-	return &Settings{Secrets: secrets, Network: doc.Network}, nil
+	return &Settings{Secrets: secrets, Network: doc.Network, Clipboard: doc.Clipboard}, nil
 }

@@ -135,9 +135,9 @@ The bridge also exposes write-only `clipboard_copy({ text })` through host
 `pbcopy`, `wl-copy`, `xclip`, or `xsel`. Each launch supplies its own host desktop
 connection environment over the control socket; daemon reload preserves it.
 Clipboard operations run in a separate serialized worker. Writes never read
-existing clipboard contents. An optional image-only read is disabled unless the
-host launch explicitly opts in. With `shellCommand: true`, the service prepares
-(but does not execute) a Bash/zsh command that displays stdout/stderr and copies
+existing clipboard contents. Image-only reads are enabled by default and can be
+disabled per launch through host configuration. With `shellCommand: true`, the
+service prepares (but does not execute) a Bash/zsh command that displays stdout/stderr and copies
 the output back.
 Pi guidelines request automatic use for a single command handed to the user.
 See [host clipboard](../doc/clipboard.md) for backend selection, optional
@@ -164,8 +164,9 @@ Use the matching binary for your host (example: macOS arm64):
 .cache/bin/go-bridge-darwin-arm64 stop    # Explicitly stop and release all registrations
 ```
 
-`register --mailbox DIR --owner-pid PID [--herdr-socket PATH --herdr-pane ID]`
+`register --mailbox DIR --owner-pid PID [--herdr-socket PATH --herdr-pane ID] [--no-clipboard-images]`
 ensures the daemon, then prints an opaque ID after mailbox readiness is installed.
+`reconnect` accepts the same image option, which the launcher supplies from host config.
 The Herd arguments must either both be present or both be absent. Host control
 protocol **4** rejects older live daemons for normal operations. Run
 `pissbox --bridge-stop` to explicitly stop a protocol-3 or protocol-4 daemon;
