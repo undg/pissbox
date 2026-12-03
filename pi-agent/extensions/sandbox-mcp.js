@@ -5,6 +5,12 @@ export default function sandboxMcp(pi) {
 	let enabled = false;
 	let generation = 0;
 
+	pi.registerFlag("pissbox-mcp-on", {
+		description: "Connect the SBX MCP gateway for this new Pi startup",
+		type: "boolean",
+		default: false,
+	});
+
 	function disconnect() {
 		generation++;
 		const registered = enabled;
@@ -12,9 +18,35 @@ export default function sandboxMcp(pi) {
 		if (registered) pi.unregisterMcpServer(SERVER_NAME);
 	}
 
-	pi.on("session_start", (_event, ctx) => {
+	function gateway(ctx) {
+		const url = process.env.MCP_GATEWAY_URL;
+		const token = process.env.MCP_SENTINEL_TOKEN_NAME;
+		if (!url || !token || typeof pi.registerMcpServer !== "function") {
+			ctx.ui.notify("SBX MCP gateway unavailable. Requires SBX gateway environment and Pi native MCP support.", "warning");
+			return undefined;
+		}
+		return { url, headers: { Authorization: `Bearer ${token}` } };
+	}
+
+	function connect(ctx, config) {
+		pi.registerMcpServer(SERVER_NAME, {
+			...config,
+			exposure: "deferred",
+			description: "Host-managed tools explicitly loaded into this sandbox's SBX MCP gateway, including Chrome DevTools when granted.",
+		});
+		generation++;
+		enabled = true;
+		ctx.ui.setStatus("sandbox-mcp", "SBX MCP ON");
+		ctx.ui.notify("Sandbox MCP ON (registered). Use /mcp to inspect connection and tools.", "info");
+	}
+
+	pi.on("session_start", (event, ctx) => {
 		disconnect();
 		ctx.ui.setStatus("sandbox-mcp", undefined);
+		if (event.reason === "startup" && pi.getFlag("pissbox-mcp-on")) {
+			const config = gateway(ctx);
+			if (config) connect(ctx, config);
+		}
 	});
 	pi.on("session_shutdown", disconnect);
 	// Already queued calls must not regain access after OFF.
@@ -52,26 +84,13 @@ export default function sandboxMcp(pi) {
 				ctx.ui.notify("Sandbox MCP already ON. Use /mcp for connection status.", "info");
 				return;
 			}
-			const url = process.env.MCP_GATEWAY_URL;
-			const token = process.env.MCP_SENTINEL_TOKEN_NAME;
-			if (!url || !token || typeof pi.registerMcpServer !== "function") {
-				ctx.ui.notify("SBX MCP gateway unavailable. Requires SBX gateway environment and Pi native MCP support.", "warning");
-				return;
-			}
+			const config = gateway(ctx);
+			if (!config) return;
 			const currentGeneration = generation;
 			if (!ctx.hasUI || !(await ctx.ui.confirm("Enable sandbox MCP?",
 				"Expose all servers loaded into this sandbox to this Pi session? Browser tools can read authenticated data and act as you. OFF disconnects Pi, not other clients or SBX attachments."))) return;
 			if (currentGeneration !== generation) return;
-			pi.registerMcpServer(SERVER_NAME, {
-				url,
-				headers: { Authorization: `Bearer ${token}` },
-				exposure: "deferred",
-				description: "Host-managed tools explicitly loaded into this sandbox's SBX MCP gateway, including Chrome DevTools when granted.",
-			});
-			generation++;
-			enabled = true;
-			ctx.ui.setStatus("sandbox-mcp", "SBX MCP ON");
-			ctx.ui.notify("Sandbox MCP ON (registered). Use /mcp to inspect connection and tools.", "info");
+			connect(ctx, config);
 		},
 	});
 }

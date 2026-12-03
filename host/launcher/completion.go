@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -22,6 +23,44 @@ func completeShells(_ *cobra.Command, _ []string, prefix string) ([]string, cobr
 	for _, shell := range []string{"bash", "zsh", "fish", "powershell"} {
 		if strings.HasPrefix(shell, prefix) {
 			matches = append(matches, shell)
+		}
+	}
+	return matches, cobra.ShellCompDirectiveNoFileComp
+}
+
+func completeMcpServers(cmd *cobra.Command, _ []string, prefix string) ([]string, cobra.ShellCompDirective) {
+	base, partial := "", prefix
+	if i := strings.LastIndexByte(prefix, ','); i >= 0 {
+		base, partial = prefix[:i+1], prefix[i+1:]
+	}
+	prior := strings.Split(strings.TrimSuffix(base, ","), ",")
+	for _, flag := range []string{"mcp-on", "mcp-off"} {
+		values, _ := cmd.Flags().GetStringSlice(flag)
+		prior = append(prior, values...)
+	}
+	hasNames := false
+	for _, name := range prior {
+		if strings.EqualFold(name, "all") {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		hasNames = hasNames || name != ""
+	}
+	names, err := registeredMcpServers(time.Second)
+	if err != nil {
+		return nil, cobra.ShellCompDirectiveNoFileComp
+	}
+	var matches []string
+	if base == "" && !hasNames && strings.HasPrefix("all", partial) {
+		matches = append(matches, "all")
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if strings.EqualFold(name, "all") || seen[name] {
+			continue
+		}
+		seen[name] = true
+		if strings.HasPrefix(name, partial) {
+			matches = append(matches, base+name)
 		}
 	}
 	return matches, cobra.ShellCompDirectiveNoFileComp

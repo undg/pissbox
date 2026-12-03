@@ -30,7 +30,7 @@ function gatewayEnvironment(t, env = {}) {
 	}
 }
 
-function session({ confirm = async () => true, hasUI = true, registerError, nativeMcp = true } = {}) {
+function session({ confirm = async () => true, hasUI = true, registerError, nativeMcp = true, startupOn = false } = {}) {
 	const handlers = new Map();
 	const commands = new Map();
 	const servers = new Map();
@@ -45,6 +45,12 @@ function session({ confirm = async () => true, hasUI = true, registerError, nati
 	} };
 	extension({
 		on: (event, handler) => handlers.set(event, handler),
+		registerFlag: (name, options) => {
+			assert.equal(name, "pissbox-mcp-on");
+			assert.equal(options.type, "boolean");
+			assert.equal(options.default, false);
+		},
+		getFlag: (name) => name === "pissbox-mcp-on" && startupOn,
 		registerCommand: (name, command) => commands.set(name, command),
 		registerMcpServer: nativeMcp ? (name, config) => {
 			if (registerError) throw registerError;
@@ -71,6 +77,41 @@ test("gateway stays OFF at load, startup, and status without touching servers", 
 	assert.equal(s.commands.size, 1);
 });
 
+test("startup flag connects without prompting only for process startup", async (t) => {
+	gatewayEnvironment(t);
+	let confirmations = 0;
+	const s = session({ startupOn: true, hasUI: false, confirm: async () => { confirmations++; return false; } });
+	s.emit("session_start", { reason: "startup" });
+	assert.equal(s.registrations.length, 1);
+	assert.equal(confirmations, 0);
+	assert.deepEqual(s.statuses.at(-1), { key: "sandbox-mcp", text: "SBX MCP ON" });
+	for (const reason of ["reload", "new", "resume", "fork"]) {
+		const replacement = session({ startupOn: true });
+		replacement.emit("session_start", { reason });
+		assert.equal(replacement.registrations.length, 0, reason);
+	}
+	s.emit("session_start", { reason: "reload" });
+	assert.equal(s.servers.size, 0);
+	assert.equal(s.emit("tool_call", { toolName: "mcp__pissbox_sbx__probe" }).block, true);
+});
+
+test("startup flag fails closed when the gateway or native MCP is unavailable", async (t) => {
+	gatewayEnvironment(t, { MCP_GATEWAY_URL: undefined });
+	const missing = session({ startupOn: true });
+	missing.emit("session_start", { reason: "startup" });
+	assert.equal(missing.registrations.length, 0);
+	assert.match(missing.notices.at(-1).text, /unavailable/);
+	gatewayEnvironment(t);
+	const unsupported = session({ startupOn: true, nativeMcp: false });
+	unsupported.emit("session_start", { reason: "startup" });
+	assert.equal(unsupported.registrations.length, 0);
+	assert.match(unsupported.notices.at(-1).text, /native MCP support/);
+	const failed = session({ startupOn: true, registerError: new Error("registration failed") });
+	assert.throws(() => failed.emit("session_start", { reason: "startup" }), /registration failed/);
+	await failed.command("status");
+	assert.equal(failed.notices.at(-1).text, "Sandbox MCP OFF.");
+});
+
 test("explicit confirmed ON registers the injected gateway once and OFF removes it", async (t) => {
 	gatewayEnvironment(t);
 	let confirmations = 0;
@@ -80,6 +121,7 @@ test("explicit confirmed ON registers the injected gateway once and OFF removes 
 		return true;
 	} });
 	await s.command(" ON ");
+	assert.equal(s.registrations.length, 1, "ON accepts case and surrounding whitespace");
 	await s.command("on");
 	await s.command("status");
 	assert.equal(s.notices.at(-1).text, "Sandbox MCP ON (registered). Use /mcp for connection status.");
@@ -96,7 +138,7 @@ test("explicit confirmed ON registers the injected gateway once and OFF removes 
 	assert.equal(s.servers.size, 0);
 	assert.deepEqual(s.removals, ["pissbox-sbx"]);
 	assert.match(s.notices.at(-1).text, /attachments are unchanged/);
-	assert.equal(s.statuses.at(-1).text, undefined);
+	assert.deepEqual(s.statuses.at(-1), { key: "sandbox-mcp", text: undefined });
 	assert.equal(s.emit("tool_call", { toolName: "mcp__pissbox_sbx__navigate" }).block, true);
 	assert.equal(s.emit("tool_call", { toolName: "mcp__other__navigate" }), undefined);
 	assert.equal(s.emit("tool_call", { toolName: "bash" }), undefined);
@@ -173,6 +215,23 @@ test("overlapping ON confirmations register once instead of replacing a live con
 	assert.equal(s.registrations.length, 1);
 });
 
+test("an older approval cannot reconnect after a newer grant is switched OFF", async (t) => {
+	gatewayEnvironment(t);
+	const approvals = [Promise.withResolvers(), Promise.withResolvers()];
+	let next = 0;
+	const s = session({ confirm: () => approvals[next++].promise });
+	const older = s.command("on");
+	const newer = s.command("on");
+	approvals[1].resolve(true);
+	await newer;
+	await s.command("off");
+	approvals[0].resolve(true);
+	await older;
+	assert.equal(s.servers.size, 0);
+	assert.equal(s.registrations.length, 1);
+	assert.equal(s.emit("tool_call", { toolName: "mcp__pissbox_sbx__probe" }).block, true);
+});
+
 test("registration failure leaves OFF and completions only offer supported actions", async (t) => {
 	gatewayEnvironment(t);
 	const s = session({ registerError: new Error("registration failed") });
@@ -185,7 +244,7 @@ test("registration failure leaves OFF and completions only offer supported actio
 	assert.equal(complete("bad"), null);
 });
 
-test("real Pi discovers, invokes, and withdraws HTTP MCP tools through the ad-hoc switch", { timeout: 15000 }, async (t) => {
+test("real Pi startup opt-in and manual switch discover and withdraw HTTP MCP tools", { timeout: 15000 }, async (t) => {
 	const { createAgentSession, createMcpExtension, createToolSearchExtension,
 		DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } = await import(pathToFileURL(piEntry));
 	const fixtures = resolve(".cache/test-fixtures");
@@ -233,14 +292,23 @@ test("real Pi discovers, invokes, and withdraws HTTP MCP tools through the ad-ho
 		sessionManager: manager,
 	});
 	const errors = [];
+	let confirmations = 0;
 	try {
+		piSession.extensionRunner.setFlagValue("pissbox-mcp-on", true);
 		await piSession.bindExtensions({ mode: "tui", uiContext: {
-			confirm: async () => true, notify() {}, setStatus() {},
+			confirm: async () => { confirmations++; return true; }, notify() {}, setStatus() {},
 		}, onError: (error) => errors.push(error) });
 		assert.ok(piSession.getAllTools().some(({ name }) => name === "tool_search"), JSON.stringify(piSession.getAllTools().map(({ name }) => name)));
 		piSession.setActiveToolsByName([...piSession.getActiveToolNames(), "tool_search"]);
+		await piSession.extensionRunner.emitToolCall({ type: "tool_call", toolName: "tool_search",
+			toolCallId: "fixture-parent", input: { query: "fixture browser performance" } });
+		assert.ok(piSession.getCallableToolNames().includes("mcp__pissbox_sbx__probe"));
+		assert.equal(confirmations, 0, "host opt-in must not prompt again");
+		await piSession.reload();
+		const requestCount = requests.length;
 		await piSession.prompt("/sandbox-mcp status");
-		assert.deepEqual(requests, [], "OFF must not initialize a transport");
+		assert.equal(requests.length, requestCount, "reload must not reconnect");
+		assert.ok(!piSession.getCallableToolNames().includes("mcp__pissbox_sbx__probe"));
 		for (let cycle = 0; cycle < 2; cycle++) {
 			await piSession.prompt("/sandbox-mcp on");
 			const context = piSession.extensionRunner.createToolContext("fixture-parent", undefined);

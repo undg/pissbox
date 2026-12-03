@@ -120,11 +120,21 @@ session. Use `/sandbox-mcp on` to connect ad hoc (with confirmation),
 `/sandbox-mcp off` to disconnect, and `/sandbox-mcp status` to inspect the local
 switch. `/mcp` reports the actual connection and tools.
 
-Register trusted MCP servers on the host through SBX, then load them into the
-chosen sandbox. `pissbox --mcp SERVER` pre-loads registered servers on **creation
-only**; repeat the flag or use comma-separated names. It does not turn Pi's
-connection ON or change existing attachments. See [MCP and authenticated browser
-handover](doc/mcp.md) for setup, host load/unload, and security boundaries.
+Register trusted servers through SBX on the host. `pissbox --mcp-on=SERVER`
+loads named servers into a new or existing sandbox and starts a new Pi with its
+gateway ON. With `-c`, it loads the servers but leaves the resumed Pi OFF.
+`--mcp-off=SERVER` unloads them from one existing sandbox and exits without Pi.
+Both flags accept comma-separated names and can be repeated; their short forms are
+`-m=SERVER` and `-M=SERVER`.
+
+**Security:** `--mcp-on=all` uses `[mcp] servers` in the host global config, or
+**every SBX-registered server** when that list is absent or empty. Those servers
+may grant sensitive host access to all clients in the sandbox. `--mcp-off=all`
+attempts every currently registered server; previously attached unregistered
+servers may remain. Partial failures are reported without rollback.
+
+See [MCP and authenticated browser handover](doc/mcp.md) for configuration,
+host load/unload, and security boundaries.
 Optional Chrome DevTools MCP runs on the host; its executable and browser are
 not installed or checked by `bin/install`.
 
@@ -198,7 +208,9 @@ arguments, `--delete`, `--pissbox-pi-dir`, and `--pissbox-state-dir`. It does no
 query sandbox names for `--name` or suggest secret arguments. The repeatable
 `--secret ENV_NAME HOST COMMAND` syntax is unchanged. Help, script generation,
 and completion requests do not read project/global configuration, execute secret
-commands, start the bridge, or call SBX. Completion scripts use an internal
+commands, or start the bridge. Only MCP server-name completion calls
+`sbx mcp ls --json`, with a short timeout; other completion requests do not call
+SBX. Completion scripts use an internal
 leading `--complete` flag, not Cobra's reserved `__complete` subcommand.
 
 The installer does not change shell startup files or install optional shell

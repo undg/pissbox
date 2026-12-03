@@ -19,6 +19,32 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
+func TestGlobalMcpDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		text string
+		want []string
+	}{
+		{"", nil},
+		{"[mcp]", nil},
+		{"[mcp]\nservers = []", []string{}},
+		{"[mcp]\nservers = ['browser', 'docs.v2']", []string{"browser", "docs.v2"}},
+	} {
+		settings, err := parseSettings([]byte(tc.text))
+		if err != nil || !reflect.DeepEqual(settings.MCP.Servers, tc.want) {
+			t.Fatalf("config %q: settings=%+v err=%v", tc.text, settings, err)
+		}
+	}
+	for _, text := range []string{
+		"mcp = []", "[mcp]\nservers = 'browser'", "[mcp]\nserver = ['browser']",
+		"[mcp]\nservers = ['']", "[mcp]\nservers = ['-flag']", "[mcp]\nservers = ['all']",
+		"[mcp]\nservers = ['ALL']", "[mcp]\nservers = ['a,b']", "[mcp]\nservers = [1]",
+	} {
+		if _, err := parseSettings([]byte(text)); err == nil {
+			t.Errorf("invalid config accepted: %q", text)
+		}
+	}
+}
+
 func TestGlobalClipboardImageSetting(t *testing.T) {
 	for _, tc := range []struct {
 		text       string

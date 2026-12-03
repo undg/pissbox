@@ -59,6 +59,9 @@ func run(root, host string, args []string) int {
 	}
 	p := newProcesses()
 	defer p.close()
+	if len(o.mcpOff) > 0 {
+		return p.mcpOff(o)
+	}
 	if o.deleteDir != "" || o.list {
 		return p.manage(o)
 	}
@@ -127,12 +130,19 @@ func run(root, host string, args []string) int {
 	if err != nil {
 		return fail("%s", err)
 	}
-	global, status := loadGlobalConfig(root, cwd, append(append([]string{}, workspaces.paths...), pi, state))
+	requireMcpDefaults := len(o.mcpOn) == 1 && strings.EqualFold(o.mcpOn[0], "all")
+	global, status := loadGlobalConfig(root, cwd, append(append([]string{}, workspaces.paths...), pi, state), requireMcpDefaults)
 	if status != 0 {
 		return status
 	}
+	if len(o.mcpOn) > 0 {
+		o.selectedMcp, err = selectMcpServers(o.mcpOn, global.MCP.Servers)
+		if err != nil {
+			return fail("%s", err)
+		}
+	}
 	secrets := mergeSecrets(accessibleSecrets(global.Secrets, o.secrets), o.secrets)
-	staged := len(project.Isolated) > 0 || len(secrets) > 0 || o.shell
+	staged := len(project.Isolated) > 0 || len(secrets) > 0 || o.shell || len(o.mcpOn) > 0
 	var registrations []registeredSecret
 	if len(secrets) > 0 {
 		if status := p.checkSbxSecretFlag(); status != 0 {
@@ -162,8 +172,8 @@ func run(root, host string, args []string) int {
 	workspaces.append(pi)
 	workspaces.append(state)
 	// Static mode prevents agents discovering host registrations on their own.
-	// Existing-sandbox attaches below never change the saved MCP mode or set.
-	sbxArgs := []string{"run", "--env", "PISSBOX_PI_DIR=" + pi, "--env", "PISSBOX_STATE_DIR=" + state, "--env", "PISSBOX_WORKSPACE_DIR=" + primary, "--static-mcp", o.staticMcp()}
+	// Existing-sandbox attaches below never change the saved MCP mode.
+	sbxArgs := []string{"run", "--env", "PISSBOX_PI_DIR=" + pi, "--env", "PISSBOX_STATE_DIR=" + state, "--env", "PISSBOX_WORKSPACE_DIR=" + primary, "--static-mcp", "none"}
 	if o.name != "" {
 		sbxArgs = append(sbxArgs, "--name", o.name)
 	}
@@ -300,6 +310,11 @@ func (p *processes) existing(root, pi, state, name string, o options, bridge *re
 func (p *processes) openSession(root, pi, state, name string, o options, bridge *registration) int {
 	if o.shell {
 		return p.sbx("exec", "-it", name, "bash")
+	}
+	if len(o.mcpOn) > 0 {
+		if status := p.changeMcp("load", name, o.selectedMcp); status != 0 {
+			return status
+		}
 	}
 	bridge.start(root, pi, state)
 	attach := append([]string{"run", "--name", name}, bridge.env...)

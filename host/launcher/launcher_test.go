@@ -110,7 +110,27 @@ func testTool() int {
 		n, _ := strconv.Atoi(os.Getenv("SECRET_STATUS"))
 		return n
 	case "ls":
+		if status, _ := strconv.Atoi(os.Getenv("LIST_STATUS")); status != 0 {
+			return status
+		}
 		fmt.Fprint(os.Stdout, os.Getenv("LISTING"))
+	case "mcp":
+		if len(args) > 1 && args[1] == "ls" {
+			if delay, _ := strconv.Atoi(os.Getenv("MCP_DELAY_MS")); delay > 0 {
+				time.Sleep(time.Duration(delay) * time.Millisecond)
+			}
+			if status, _ := strconv.Atoi(os.Getenv("MCP_LIST_STATUS")); status != 0 {
+				return status
+			}
+			fmt.Fprint(os.Stdout, fallback(os.Getenv("MCP_LISTING"), "[]"))
+			return 0
+		}
+		if len(args) > 2 && args[2] == os.Getenv("MCP_FAIL_NAME") {
+			if status, _ := strconv.Atoi(os.Getenv("MCP_FAIL_STATUS")); status != 0 {
+				return status
+			}
+			return 7
+		}
 	case "create":
 		if os.Getenv("CREATE_FAIL") != "" {
 			n, _ := strconv.Atoi(os.Getenv("CREATE_FAIL"))

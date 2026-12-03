@@ -72,11 +72,12 @@ for command execution, failure behavior, and direct SBX launches.
 
 ## Opt-in host MCP gateway
 
-The launcher creates sandboxes with `--static-mcp none` unless `--mcp SERVER`
-selects registered host servers. Pi stays disconnected until `/sandbox-mcp on`;
+The launcher creates sandboxes with `--static-mcp none`. Use `--mcp-on=SERVER`
+to load a registered host server and connect a new Pi, or `--mcp-off=SERVER` to
+unload it. Pi otherwise stays disconnected until `/sandbox-mcp on`;
 `/sandbox-mcp off` disconnects the current Pi session, and reload/resume/new/fork
-reset to OFF. Use host `sbx mcp load/unload` for sandbox-scoped server access.
-Existing sandboxes retain their original mode and server attachments.
+reset to OFF. Loads and unloads affect all clients in that sandbox. Existing
+sandboxes retain their original mode.
 See [MCP and browser handover](../doc/mcp.md). Direct SBX launches must explicitly
 select static mode; the kit alone does not set the gateway's mode.
 

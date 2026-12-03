@@ -6,6 +6,22 @@
   "type": "object",
   "additionalProperties": false,
   "properties": {
+    "mcp": {
+      "description": "Host-only default servers for --mcp-on=all; an empty list selects all SBX registrations.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "servers": {
+          "description": "Registered server names, excluding the reserved value all.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._][A-Za-z0-9._-]*$",
+            "not": { "pattern": "^[Aa][Ll][Ll]$" }
+          }
+        }
+      }
+    },
     "clipboard": {
       "description": "Host clipboard access for each launch.",
       "type": "object",

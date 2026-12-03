@@ -128,8 +128,9 @@ dependencies but never installs them automatically.
   `${XDG_CONFIG_HOME:-$HOME/.config}/pissbox/config.toml`. Resolve and validate
   it through `host/config` after mount paths are known but before state creation,
   mailbox setup, or any SBX call. A missing default is created as an exclusive
-  0600 schema-only starter (creation failure warns and continues); an explicit
-  missing target is an error. Reject directories/non-regular files and any path
+  0600 schema-only starter (creation failure warns and continues, except
+  `--mcp-on=all` fails closed rather than treating unreadable defaults as empty);
+  an explicit missing target is an error. Reject directories/non-regular files and any path
   inside a mounted workspace, Pi, or state directory. Probe each global command
   before merging: discard output, enforce a timeout, drop failures with a
   stderr warning naming the environment variable, and do not probe entries
@@ -259,9 +260,13 @@ not read-only checks.
 
 The launcher requires SBX v0.54.0+ for static MCP defaults and gateway lifecycle;
 upgrade old hosts rather than removing required flags. New sandboxes use
-`--static-mcp none` unless creation-only `--mcp SERVER` selects registered servers.
-Pi's `/sandbox-mcp on|off|status` connection is session-local and OFF by default;
-it does not load/unload host registrations or revoke other clients' access.
+`--static-mcp none`; the former creation-only `--mcp` option has been removed.
+`--mcp-on` explicitly loads registrations for one sandbox and connects a new Pi;
+continue leaves Pi OFF. `--mcp-off` unloads from one existing sandbox without Pi.
+ON-all uses host defaults or all registered servers; OFF-all attempts all registered
+servers, so unregistered attachments may remain. Loads/unloads affect all sandbox
+clients. Pi's `/sandbox-mcp on|off|status` switch is session-local and OFF by
+default; it does not change host attachments or revoke other clients' access.
 SBX v0.48.0 requires Docker sign-in even for kit validation; installing the CLI or reading help is not validation.
 
 `make test-python` builds one fresh isolated Go launcher and exercises the

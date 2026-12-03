@@ -123,6 +123,12 @@ type Settings struct {
 	Secrets   []Secret
 	Network   Network
 	Clipboard Clipboard
+	MCP       MCP
+}
+
+// MCP contains the host-only default server selection for --mcp-on=all.
+type MCP struct {
+	Servers []string `toml:"servers"`
 }
 
 // Clipboard controls host clipboard image access for each launch. Images default to enabled.
@@ -158,6 +164,7 @@ type document struct {
 	Vaults    map[string]Vault `toml:"vault"`
 	Network   Network          `toml:"network"`
 	Clipboard Clipboard        `toml:"clipboard"`
+	MCP       MCP              `toml:"mcp"`
 }
 
 type entry struct {
@@ -223,5 +230,5 @@ func parseSettings(data []byte) (*Settings, error) {
 		secrets = append(secrets, secret)
 	}
 	sort.Slice(secrets, func(i, j int) bool { return secrets[i].Env < secrets[j].Env })
-	return &Settings{Secrets: secrets, Network: doc.Network, Clipboard: doc.Clipboard}, nil
+	return &Settings{Secrets: secrets, Network: doc.Network, Clipboard: doc.Clipboard, MCP: doc.MCP}, nil
 }

@@ -55,8 +55,7 @@ func TestCompletionRequests(t *testing.T) {
 		{"delete flag as workspace", []string{"--", "--delete=/tmp", ""}, ":16\n"},
 		{"after separator", []string{"--", "--na"}, ":16\n"},
 		{"sandbox name", []string{"--name", ""}, ":4\n"},
-		{"MCP flag", []string{"--mc"}, "--mcp\t"},
-		{"MCP server names", []string{"--mcp", ""}, ":4\n"},
+		{"MCP flag", []string{"--mc"}, "--mcp-on\t"},
 		{"shell names", []string{"--completion", ""}, "bash\nzsh\nfish\npowershell\n:4\n"},
 		{"shell prefix", []string{"--completion=z"}, "zsh\n:4\n"},
 		{"secret env", []string{"--secret", ""}, ":4\n"},
@@ -89,6 +88,43 @@ func TestCompletionRequests(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestMcpServerCompletionUsesRegistryWithoutLaunch(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--mcp-on="}, "all\n"},
+		{[]string{"--mcp-on=br"}, "browser\n"},
+		{[]string{"-M=do"}, "docs\n"},
+		{[]string{"--mcp-on=browser,do"}, "browser,docs\n"},
+		{[]string{"-m=browser", "-m=do"}, "docs\n"},
+	} {
+		f := newFixture(t)
+		args := append([]string{"--complete"}, tc.args...)
+		out, status, calls := f.launch("", map[string]string{"MCP_LISTING": `[{"name":"browser","gateway":{"signed_in_as":"private"}},{"name":"docs"}]`}, args...)
+		if status != 0 || !strings.Contains(out, tc.want) || strings.Contains(out, "private") || kinds(calls) != "mcp" {
+			t.Errorf("%q: status=%d calls=%v: %q, want %q", args, status, calls, out, tc.want)
+		}
+	}
+	f := newFixture(t)
+	out, status, calls := f.launch("", map[string]string{"MCP_LIST_STATUS": "5"}, "--complete", "--mcp-on=")
+	if status != 0 || out != ":4\n" || kinds(calls) != "mcp" {
+		t.Fatalf("failed registry completion: status=%d calls=%v: %q", status, calls, out)
+	}
+	out, status, calls = f.launch("", map[string]string{"MCP_DELAY_MS": "3000"}, "--complete", "--mcp-off=")
+	if status != 0 || out != ":4\n" || kinds(calls) != "mcp" {
+		t.Fatalf("timed-out registry completion: status=%d calls=%v: %q", status, calls, out)
+	}
+	out, status, calls = f.launch("", nil, "--complete", "--mcp-on=all", "--mcp-on=")
+	if status != 0 || out != ":4\n" || len(calls) != 0 {
+		t.Fatalf("all already selected: status=%d calls=%v: %q", status, calls, out)
+	}
+	out, status, calls = f.launch("", map[string]string{"MCP_LISTING": `[{"name":"all"},{"name":"alpha"}]`}, "--complete", "-m=browser", "-m=a")
+	if status != 0 || strings.Contains(out, "all\n") || !strings.Contains(out, "alpha\n") || kinds(calls) != "mcp" {
+		t.Fatalf("explicit name already selected: status=%d calls=%v: %q", status, calls, out)
 	}
 }
 

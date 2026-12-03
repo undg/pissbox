@@ -18,8 +18,8 @@ import (
 
 // loadGlobalConfig resolves, validates, and loads the user-level config. It
 // only creates the starter for the default path; an explicit override must
-// already exist. A starter creation failure warns and continues.
-func loadGlobalConfig(root, cwd string, mounts []string) (*config.Settings, int) {
+// already exist. A starter creation failure warns unless MCP defaults are required.
+func loadGlobalConfig(root, cwd string, mounts []string, requireMcpDefaults bool) (*config.Settings, int) {
 	explicit := os.Getenv("PISSBOX_CONFIG")
 	path, err := config.Path(explicit, cwd)
 	if err != nil {
@@ -48,6 +48,9 @@ func loadGlobalConfig(root, cwd string, mounts []string) (*config.Settings, int)
 	} else if _, err := os.Stat(path); missing(err) {
 		created, err := config.CreateStarter(path, root)
 		if err != nil {
+			if requireMcpDefaults {
+				return nil, fail("Cannot determine MCP defaults from global configuration %s: %v", path, err)
+			}
 			fmt.Fprintf(os.Stderr, "Warning: Could not create global configuration %s: %v\n", path, err)
 			return &config.Settings{}, 0
 		}

@@ -10,9 +10,9 @@ new sandbox name to adopt the static-mode default; existing modes are not change
 
 ## OFF by default; connect ad hoc
 
-The launcher creates sandboxes in **static mode**, with no MCP servers unless
-`--mcp SERVER` selects registered names. Static mode disables agent-driven server
-discovery/loading. The shared Pi extension does not connect at load or startup.
+The launcher creates sandboxes in **static mode**, initially with no MCP servers.
+Static mode disables agent-driven server discovery/loading. Without an explicit
+`--mcp-on` launch, the shared Pi extension does not connect at load or startup.
 
 | Pi command | Effect |
 | --- | --- |
@@ -21,9 +21,12 @@ discovery/loading. The shared Pi extension does not connect at load or startup.
 | `/sandbox-mcp status` (or `/sandbox-mcp`) | Show the session-local ON/OFF switch, not transport health. |
 | `/mcp` | Inspect the actual connection, errors, tools, and exposure after ON. |
 
-ON does not need a restart. OFF resets after `/reload`, `/new`, resume, fork, and
-exit; consent is not written to sessions or shared configuration. Headless runs
-cannot enable it. Other independently configured Pi MCP servers are unaffected.
+Manual ON does not need a restart and requires interactive confirmation. The
+host's `--mcp-on` opt-in starts a new Pi with its gateway ON without a second
+confirmation. The switch resets after `/reload`, `/new`, resume, fork, and exit;
+consent is not written to sessions or shared configuration. A resumed Pi stays
+OFF even if the host invocation loads servers. Other independently configured Pi
+MCP servers are unaffected.
 
 The extension reads `MCP_GATEWAY_URL` and `MCP_SENTINEL_TOKEN_NAME`, injected by
 SBX, and uses a proxy-managed bearer header. It registers `pissbox-sbx` with
@@ -34,20 +37,52 @@ registrations. Keep native MCP and tool search enabled in Pi.
 ## Host server selection
 
 Register trusted servers on the **host** with `sbx mcp add`. Registration does
-not attach them to a sandbox. To select already-registered servers at creation:
+not attach them to a sandbox. Every launcher-created sandbox starts with
+`--static-mcp none`, including deferred setup, shell creation, and recreation.
+
+**Existing sandboxes keep their saved mode and attachments.** The launcher does
+not register or remove host servers. The explicit actions below can change
+sandbox attachments on creation or attach.
+
+### Host ON and OFF actions
 
 ```bash
-pissbox --name browser-perf --mcp chrome-devtools
-pissbox --name tools --mcp chrome-devtools,docs --mcp metrics
+pissbox --mcp-on=chrome-devtools,docs
+pissbox --name browser-perf -m=chrome-devtools
+pissbox --name browser-perf -M=chrome-devtools
 ```
 
-Omitting `--mcp`, or using `--mcp none`, passes `--static-mcp none`. `none` cannot
-be combined with other names. Repeated selections append names. This applies to
-ordinary creation, deferred setup, shell creation, and explicit recreation.
+`--mcp-on=SERVER` / `-m=SERVER` loads the named registrations before starting a
+new Pi with its gateway ON. With `-c` or the continue menu choice, it loads the
+servers but leaves the resumed Pi OFF; use `/sandbox-mcp on` there. An existing
+Pi is not remotely switched. `--mcp-off=SERVER` / `-M=SERVER` unloads from one
+existing sandbox and exits without starting Pi. OFF does not create sandboxes;
+without `--name`, it matches the primary workspace and prompts when several
+sandboxes match. SBX documents unload for running sandboxes; failures are reported.
 
-**Existing sandboxes keep their saved mode and attachments.** Passing `--mcp`
-on attach does not replace the set or change its mode. The launcher never
-registers, loads, unloads, or removes host servers automatically.
+Both actions require a value, accept repeated flags and comma-separated names,
+and reserve `all` as the sole value. They cannot be combined with each other.
+A cancelled menu has no load/unload effects.
+
+Set the default for `--mcp-on=all` in the host global configuration:
+
+```toml
+[mcp]
+servers = ["chrome-devtools", "docs"]
+```
+
+**If `servers` is absent or empty, ON-all selects every server registered with
+SBX**, potentially granting sensitive host filesystem, browser, or network access.
+Explicit names bypass this default. A config or registry read failure is an error,
+not an empty list. `--mcp-off=all` ignores this config and attempts to unload
+all currently registered servers. Previously attached servers whose registrations
+were removed may remain attached; unloading cannot undo in-flight work.
+
+Each successful load or unload affects **all gateway clients** in that sandbox.
+Actions are not atomic: failures are reported, remaining names are attempted, and
+successful earlier changes are not rolled back. ON does not start Pi if a load
+fails. `--mcp-on` creates new sandboxes with `--static-mcp none`, then loads the
+requested servers; it never changes an existing sandbox's saved mode.
 
 For an ad-hoc grant to an existing static sandbox, on the host:
 
