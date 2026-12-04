@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"pissbox/host/bridge/services/clipboard"
 	"pissbox/host/bridge/services/github"
 )
 
@@ -53,14 +54,16 @@ func TestExpiredGitHubJobsNeverExecute(t *testing.T) {
 	r := messageRouter{}
 	done := r.startGitHubWorker(ctx)
 	t.Cleanup(func() { cancel(); <-done })
-	r.githubJobs <- githubJob{agent: "agent", id: "expired", op: "pr_list", params: github.Request{Repo: "acme/project"}, deadline: time.Now().Add(-time.Second)}
-	select {
-	case result := <-r.githubResults:
-		if result.agent != "agent" || result.response.ID != "expired" || result.response.Status != "failed" || !strings.Contains(result.response.Error, "deadline") {
-			t.Fatal(result)
+	for _, op := range []string{"pr_list", "pr_draft_review"} {
+		r.githubJobs <- githubJob{agent: "agent", id: "expired", op: op, params: github.Request{Repo: "acme/project"}, deadline: time.Now().Add(-time.Second)}
+		select {
+		case result := <-r.githubResults:
+			if result.agent != "agent" || result.response.ID != "expired" || result.response.Status != "failed" || !strings.Contains(result.response.Error, "deadline") {
+				t.Fatal(result)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("expired job not answered")
 		}
-	case <-time.After(time.Second):
-		t.Fatal("expired job not answered")
 	}
 }
 
@@ -130,5 +133,77 @@ printf '%s' '{"data":{"repository":{"pullRequests":{"nodes":[],"pageInfo":{"hasN
 	list = a.request(t, agentRequest{Op: "list"})
 	if got := a.response(t, list); got.Status != "ok" {
 		t.Fatal(got)
+	}
+}
+
+func TestGitHubDraftBrowserUsesRegisteredDesktopThroughWorker(t *testing.T) {
+	dir := t.TempDir()
+	output := filepath.Join(dir, "desktop")
+	t.Setenv("PATH", dir)
+	t.Setenv("GITHUB_BROWSER_TEST_OUTPUT", output)
+	t.Setenv("DISPLAY", ":daemon")
+	t.Setenv("WAYLAND_DISPLAY", "wayland-daemon")
+	t.Setenv("XDG_RUNTIME_DIR", "/run/daemon")
+	t.Setenv("XAUTHORITY", "daemon-auth")
+	script := `#!/bin/sh
+if [ "$1" = pr ]; then
+  printf '%s|%s|%s|%s' "$DISPLAY" "$WAYLAND_DISPLAY" "$XDG_RUNTIME_DIR" "$XAUTHORITY" > "$GITHUB_BROWSER_TEST_OUTPUT"
+  exit 0
+fi
+input=$(/bin/cat)
+case "$input" in
+  *addPullRequestReviewThreadReply*)
+    printf '%s' '{"data":{"addPullRequestReviewThreadReply":{"comment":{"id":"comment","pullRequestReview":{"id":"review","state":"PENDING"}}}}}' ;;
+  *)
+    printf '%s' '{"data":{"viewer":{"login":"human"},"repository":{"pullRequest":{"id":"pr","state":"OPEN","headRefOid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","baseRefOid":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","reviews":{"nodes":[{"id":"review","state":"PENDING","author":{"login":"human"},"commit":{"oid":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}],"pageInfo":{"hasNextPage":false}},"reviewThreads":{"nodes":[{"id":"target","comments":{"nodes":[],"pageInfo":{"hasNextPage":false}}}],"pageInfo":{"hasNextPage":false}}}}}}' ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := messageRouter{}
+	done := r.startGitHubWorker(ctx)
+	t.Cleanup(func() { cancel(); <-done })
+	for _, display := range []string{":launch-1", ":launch-2"} {
+		a := &liveAgent{identity: agentIdentity{ID: "agent"}, requests: make(map[string]*agentResponse), desktop: &clipboard.DesktopEnvironment{Display: display, WaylandDisplay: "wayland-launch", RuntimeDir: "/run/launch"}}
+		req := agentRequest{ID: "draft", GitHubOp: "pr_draft_review", GitHubParams: &github.Request{Repo: "acme/project", Number: 7, ExpectedHead: strings.Repeat("a", 40), ExpectedBase: strings.Repeat("b", 40), Actions: []github.DraftAction{{Kind: "reply", ThreadID: "target", Body: "Reply"}}}}
+		response := agentResponse{}
+		if !r.queueGitHub(a, req, &response) {
+			t.Fatal(response)
+		}
+		select {
+		case result := <-r.githubResults:
+			if result.response.Status != "ok" {
+				t.Fatal(result.response)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("draft worker did not finish")
+		}
+		data, err := os.ReadFile(output)
+		if err != nil || string(data) != display+"|wayland-launch|/run/launch|" {
+			t.Fatalf("browser desktop = %q, err=%v", data, err)
+		}
+	}
+}
+
+func TestGitHubDraftQueueHasBoundedLongerDeadline(t *testing.T) {
+	r := messageRouter{githubJobs: make(chan githubJob, 1)}
+	a := &liveAgent{identity: agentIdentity{ID: "agent"}, requests: make(map[string]*agentResponse)}
+	for _, op := range []string{"pr_list", "pr_draft_review"} {
+		before := time.Now()
+		request := agentRequest{ID: "id", GitHubOp: op, GitHubParams: &github.Request{Repo: "acme/project"}}
+		response := agentResponse{}
+		if !r.queueGitHub(a, request, &response) {
+			t.Fatal(response)
+		}
+		job := <-r.githubJobs
+		expected := 8 * time.Second
+		if op == "pr_draft_review" {
+			expected = 110 * time.Second
+		}
+		if job.deadline.Before(before.Add(expected)) || job.deadline.After(time.Now().Add(expected)) {
+			t.Fatal("wrong queue deadline", op, job.deadline)
+		}
 	}
 }

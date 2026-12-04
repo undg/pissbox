@@ -34,7 +34,9 @@ func CurrentDesktop() *DesktopEnvironment {
 	}
 }
 
-func (e *DesktopEnvironment) environ() []string {
+// Environ returns the host process environment with this desktop's connection
+// details overriding inherited values, including clearing absent settings.
+func (e *DesktopEnvironment) Environ() []string {
 	return append(os.Environ(), "DISPLAY="+e.Display, "WAYLAND_DISPLAY="+e.WaylandDisplay, "XDG_RUNTIME_DIR="+e.RuntimeDir, "XAUTHORITY="+e.Xauthority)
 }
 
@@ -125,7 +127,7 @@ func copyText(ctx context.Context, platform string, desktop *DesktopEnvironment,
 		// fallback. Discard output: clipboard helpers can echo sensitive input.
 		attempt, cancel := context.WithTimeout(ctx, 2*time.Second)
 		cmd := exec.CommandContext(attempt, args[0], args[1:]...)
-		cmd.Env = desktop.environ()
+		cmd.Env = desktop.Environ()
 		cmd.Stdin = strings.NewReader(copiedText)
 		cmd.WaitDelay = 100 * time.Millisecond
 		err := cmd.Run()

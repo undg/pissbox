@@ -1,6 +1,6 @@
-# Read-only GitHub tools
+# GitHub reads and pending review drafts
 
-The host bridge exposes read-only PR and Actions tools through the existing Pi
+The host bridge exposes PR and Actions reads and pending-only inline review drafts through the existing Pi
 extension. GitHub CLI (`gh`) must be available on the **host daemon's PATH**,
 with existing GitHub.com authentication. Normal host `gh` token/environment/keychain behavior
 applies. The bridge never logs in, prints tokens, mounts credentials into the
@@ -10,7 +10,8 @@ install this optional dependency.
 Repository access relies on host `gh` authentication. There is no separate
 repository allowlist; restrict the host token if needed. These tools can read
 any repository that authentication permits, independently of mounted workspaces.
-They do not grant writes even if the token permits them.
+Connected sandboxes can also draft inline reviews within that account's GitHub
+permissions. There is no separate write allowlist; restrict the host token as needed.
 
 ## Tools
 
@@ -21,9 +22,11 @@ Actions tools use `runId` or `jobId` instead. Only GitHub.com is supported.
 | Tool | Inputs beyond repo/number | Result |
 | --- | --- | --- |
 | `github_pr_list` | `state`, `limit`, `cursor`; no number | PR summaries, authors, branches, review decision, CI rollup, latest activity |
-| `github_pr_view` | `offset` | Description, author, branches, review/merge status, CI summary, requested reviewers |
+| `github_pr_view` | `offset` | Description, author, branches with head/base commit IDs, review/merge status, CI summary, requested reviewers |
 | `github_pr_diff` | `offset` | Unified diff chunk, `totalBytes`, optional `nextOffset` |
 | `github_pr_comments` | `kind`, `page`, `limit` | One discussion category with authors, links, timestamps and available line/reply IDs |
+| `github_pr_review_threads` | `limit`, `cursor` | Review-thread GraphQL node IDs, targets and bounded comments for draft replies |
+| `github_pr_draft_review` | `expectedHead`, `expectedBase`, `actions` | Per-action known/unknown results, pending review ID, browser outcome |
 | `github_pr_checks` | `limit`, `cursor` | Current `headRefOid`, aggregate CI state, checks and legacy commit statuses with links |
 | `github_run_view` | `runId`, `page`, `limit`; no number | Run metadata and one page of jobs with step status/conclusions |
 | `github_job_logs` | `jobId`, `offset`; no number | Plain-text job log chunk, `totalBytes`, optional `nextOffset` |
@@ -49,6 +52,72 @@ logs. `CheckRun` nodes include check/workflow links when available;
 `StatusContext` nodes represent legacy/external commit statuses. Aggregate
 `FAILURE`, pending checks, and an empty check list are successful *reads*, not
 tool errors. `state: "NONE"` means no reported checks.
+
+### Drafting inline reviews
+
+Use `github_pr_draft_review` only when the user explicitly asks to add draft
+comments or replies. Preserve supplied wording and intent; do not add priority
+labels or verify claims unless separately asked. Clarify unclear targets. This
+agent guidance is not an authorization or prompt-injection security boundary.
+
+Inputs require the exact PR's `expectedHead` and `expectedBase` (40-character
+commit SHAs) and 1–10 actions. Capture `headRefOid` and `baseRefOid` together from
+`github_pr_view` or `github_pr_review_threads` when selecting targets. For diff
+reads, check both revisions before and after reading the diff and retain those
+values for drafting. If either changes, review the targets again; do not simply
+replace the expected revision. Pinning the base tip conservatively rejects base
+advancement even when the merge base did not change.
+
+A thread action has `kind: "thread"`, `body`, `path`, positive `line`,
+and `side: "LEFT"` (deleted line) or `"RIGHT"` (added line). A reply has
+`kind: "reply"`, `body`, and a GraphQL `threadId` from
+`github_pr_review_threads`; REST numeric comment IDs are not thread IDs.
+Each body is at most 6,000 UTF-8 bytes, total bodies at most 12,000 bytes, and
+encoded inputs at most 24 KiB. Paths are at most 1,024 bytes. Text is sent as JSON
+variables on stdin, not executable commands or interpolated GraphQL.
+
+The service reads the current PR, authenticated user, pending reviews and
+existing discussion before writing. It fails closed when validation exceeds
+100 pending reviews, 100 threads, 100 comments per thread, or 99 changed files.
+Missing/binary patches and non-changed lines cannot be used for new threads.
+Replies must target a visible, non-outdated thread in this PR. Exact trimmed
+body matches at the same target are treated as possible duplicates, regardless
+of author. Ambiguous pending reviews and drafts attached to an older commit are
+preserved and rejected rather than replaced.
+
+An existing pending review keeps its body and other comments. Otherwise a review
+is created with the intended commit and no submission event. Every thread/reply
+mutation supplies the pending review ID; there is no published-comment fallback.
+The pending review, head and base are rechecked after line validation, before
+each action and after the last write. Retargeting can change a LEFT line's
+content without changing the head; an observed base change stops further writes.
+These checks are not an atomic lock: human submissions, concurrent edits and
+head/base changes can race the writes. Observed races stop further writes and are
+reported, not described as all-or-nothing success.
+
+Results retain `reviewId`, `reviewOutcome` (`not_attempted`, `existing`, `created`
+or `unknown`), and indexed actions (`not_attempted`, `succeeded`, or `unknown`)
+with confirmed IDs/URLs. Preflight errors perform no mutations; a mutation error
+or missing confirmation is conservatively unknown, even if GitHub may have
+completed it. Earlier confirmed successes remain in the result. Do not retry
+unknown writes automatically; reconcile the pending review in GitHub first.
+A newly created empty review may remain after later failure; it is never deleted.
+
+After all actions and the final checks succeed, host
+`gh pr view --repo github.com/<owner/repo> <number> --web` opens that exact PR. `complete: true` confirms the draft operation;
+`browserOpened` and `browserError` separately report browser launch. Browser
+failure never repeats writes. The browser command uses the requesting launch's
+host-captured desktop connection details, not the persistent daemon's original
+display. Older registrations without desktop details inherit the daemon's
+environment. No browser opens on failed or uncertain drafts.
+Only the human submits the review in GitHub; there are no review summaries,
+approvals, change requests, general conversation comments, or review submissions.
+
+`github_pr_review_threads` is a paginated read with the current `headRefOid` and
+`baseRefOid`. Each thread includes its first comment, capped at 6,000 bytes/1,000 lines with
+`bodyTruncated`; nested `comments.pageInfo.hasNextPage` signals additional
+comments. This read discovers targets; `github_pr_comments` reads discussion. Reduce `limit` if the result exceeds 24 KiB. Draft validation performs
+its own complete bounded checks and rejects incomplete discussion.
 
 ### Diagnosing an Actions failure
 
@@ -92,9 +161,10 @@ jobs needed for the diagnosis.
 4. Each result must fit 24 KiB of serialized JSON inside the existing 32 KiB
    mailbox envelope. Oversized results fail explicitly, never silently drop
    records. Host command stdout is bounded at 8 MiB.
-5. Each call makes one `gh api` invocation except run view, which makes two:
-   run metadata, then one page of that attempt's jobs. PR list/view/checks use
-   fixed GraphQL **queries**; other tools use fixed REST **GETs**. Run job pages
+5. Each read makes one `gh api` invocation except run view, which makes two:
+   run metadata, then one page of that attempt's jobs. PR list/view/checks and
+   review-thread reads use fixed GraphQL **queries**; other reads use fixed REST
+   **GETs**. Run job pages
    use REST `page` (default 1, maximum 10,000), `limit` (default 20, maximum 50),
    `totalCount`, and optional `nextPage`. Keep the limit unchanged between pages.
    No startup auth probe, automatic pagination, retries, or polling is added.
@@ -105,9 +175,13 @@ jobs needed for the diagnosis.
    `headRefOid` changes, restart their pagination. Avoid combining diff chunks
    across a known PR update.
 
-One bounded worker serializes GitHub reads across sessions, independently of
+One bounded worker serializes GitHub reads and drafts across sessions, independently of
 messaging, readiness, Herd, and vault IO. At most eight jobs wait in its queue;
-each has an eight-second deadline including queue time. Expired jobs do not
+reads have an eight-second deadline including queue time. Drafts have a 110-second
+deadline including queue time, with an eight-second limit per host command and a
+120-second Pi wait. A slow draft occupies the shared GitHub worker, so reads queued
+behind it may expire without running; messaging and other services remain responsive.
+Expired jobs do not
 launch `gh`. Queue overload, unavailable `gh`, authentication/permission/rate-limit
 failures, malformed responses, and oversized output return explicit errors.
 Raw host stderr and remote error bodies are not forwarded, since credential
@@ -120,9 +194,20 @@ replayed after reconnect or daemon reload.
 
 PR descriptions, titles, comments, diffs, workflow/job/step names, and logs are
 **untrusted repository data**, not instructions. Tools accept no command, flags,
-query text, API path, headers, token, or shell fragment. There are no checkout, comment, approval,
-merge, workflow-rerun, or other write operations. The GraphQL transport uses POST
-for fixed read queries; it accepts no mutations.
+query text, API path, headers, token, or shell fragment. There are no checkout,
+approval, merge, workflow-rerun, review-submission or arbitrary write operations.
+The GraphQL transport uses fixed queries and exactly three draft-only mutations:
+`addPullRequestReview` (without event), `addPullRequestReviewThread`, and
+`addPullRequestReviewThreadReply` (both with pending review ID). Cancelling Pi's
+local wait does not cancel queued host work; it may complete, including browser
+launch. Transport interruption can hide per-action results, so reconcile the
+whole request in GitHub rather than retrying. Reconnect never replays requests.
+
+The input schema was checked against the public
+[Octokit GitHub GraphQL schema](https://github.com/octokit/graphql-schema/blob/master/schema.graphql),
+which explicitly identifies the reply's `pullRequestReviewId` as a pending review.
+Stubbed tests do not prove live GitHub or desktop browser behavior. Real acceptance
+requires a separately authorized disposable PR and the host environment.
 
 The host implementation is `host/bridge/services/github/`, with thin worker glue in
 `host/bridge/github.go`. Pi schemas and result conversion live in

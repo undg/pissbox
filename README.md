@@ -24,7 +24,7 @@ for that user-local installation. Set `PREFIX=/another/prefix` to link
 elsewhere. It updates existing symlinks but refuses regular files/directories;
 failed checks/builds preserve the old link. Keep the checkout in place. Missing
 dependencies, login, and PATH changes remain manual (`bin/install --help`).
-Optional [read-only GitHub tools](doc/github.md) require host `gh` with existing
+Optional [GitHub reads and draft-review tools](doc/github.md) require host `gh` with existing
 GitHub.com authentication; the installer does not check or install it.
 Optional [host clipboard copying](doc/clipboard.md) uses `pbcopy` (macOS),
 `wl-copy` (Wayland), or `xclip`/`xsel` (X11). Its shell-command capture mode also
@@ -310,11 +310,15 @@ writes can still fail as indeterminate; never resend them automatically.
 `make build-bridge-all` cross-compiles for macOS/Linux on arm64/amd64. See the
 [bridge guide](host/README.md) for setup and daemon lifecycle.
 
-The bridge also exposes read-only PR lists/details, diffs, discussion, and CI
+The bridge exposes PR lists/details, diffs, discussion, review-thread IDs, and CI
 checks through `github_pr_*`, plus Actions run/job details and job logs through
 `github_run_view` and `github_job_logs`, using host `gh` authentication. Give an
 agent an Actions run/job URL to diagnose failures. Reads are explicit and
-paginated; there is no polling, arbitrary command passthrough, or write operation.
+paginated, without polling or arbitrary command passthrough. On explicit request,
+`github_pr_draft_review` adds pending inline threads/replies, preserves an existing
+pending review, checks the selected head/base revisions, and opens the PR on the
+requesting launch's desktop after confirmed success. Only you submit the review
+in GitHub. Partial or uncertain writes are never automatically retried.
 See [GitHub tools](doc/github.md).
 
 The write-only `clipboard_copy({ text })` tool copies text to your host clipboard
@@ -424,7 +428,7 @@ validates the kit with SBX and requires Docker sign-in.
 
 ## Guides
 
-- [Read-only GitHub PR and CI tools through the host bridge](doc/github.md)
+- [GitHub PR reads and pending review drafts through the host bridge](doc/github.md)
 - [Host clipboard copying and image paste](doc/clipboard.md)
 - [Usage, settings, and sandbox lifecycle](sbx-kit/README.md)
 - [Image builds, optional CA, and bundled search model](sbx-kit/README.image.md)

@@ -29,13 +29,23 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 }
 
 func run(ctx context.Context, args ...string) ([]byte, error) {
+	return runInput(ctx, nil, nil, args...)
+}
+
+func runInput(ctx context.Context, input []byte, environment []string, args ...string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "gh", args...)
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_DEBUG=", "GH_PAGER=cat", "NO_COLOR=1")
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
+	if environment == nil {
+		environment = os.Environ()
+	}
+	cmd.Env = append(append([]string(nil), environment...), "GH_PROMPT_DISABLED=1", "GH_DEBUG=", "GH_PAGER=cat", "NO_COLOR=1")
 	cmd.WaitDelay = time.Second
 	// Never forward stderr: host debug settings and helpers can disclose secrets.
 	cmd.Stderr = io.Discard

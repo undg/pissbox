@@ -310,7 +310,7 @@ export function registerMessaging(pi, mailbox, onName = () => {}) {
 			}
 			function abort() { pending.fail("Request cancelled; operation may have completed; do not resend automatically"); }
 			const pending = {
-				deadline: Date.now() + 12000,
+				deadline: Date.now() + (op === "github" && params.githubOp === "pr_draft_review" ? 120000 : 12000),
 				finish(response) {
 					try {
 						if (response.status === "failed" || response.status === "indeterminate") {

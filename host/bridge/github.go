@@ -8,9 +8,10 @@ import (
 )
 
 type githubJob struct {
-	agent, id, op string
-	params        github.Request
-	deadline      time.Time
+	agent, id, op      string
+	params             github.Request
+	browserEnvironment []string
+	deadline           time.Time
 }
 
 type githubResult struct {
@@ -32,7 +33,7 @@ func (r *messageRouter) startGitHubWorker(ctx context.Context) <-chan struct{} {
 				return
 			case job := <-r.githubJobs:
 				operation, cancel := context.WithDeadline(ctx, job.deadline)
-				result, err := (github.Service{}).Execute(operation, job.op, job.params)
+				result, err := (github.Service{BrowserEnvironment: job.browserEnvironment}).Execute(operation, job.op, job.params)
 				cancel()
 				response := agentResponse{Version: 1, ID: job.id, Status: "ok", Result: result}
 				if err != nil {
@@ -54,8 +55,16 @@ func (r *messageRouter) queueGitHub(a *liveAgent, req agentRequest, response *ag
 		response.Error = "GitHub service unavailable; rebuild and reload the host bridge"
 		return false
 	}
+	deadline := time.Now().Add(8 * time.Second)
+	var browserEnvironment []string
+	if req.GitHubOp == "pr_draft_review" {
+		deadline = time.Now().Add(110 * time.Second)
+		if a.desktop != nil {
+			browserEnvironment = a.desktop.Environ()
+		}
+	}
 	select {
-	case r.githubJobs <- githubJob{agent: a.identity.ID, id: req.ID, op: req.GitHubOp, params: *req.GitHubParams, deadline: time.Now().Add(8 * time.Second)}:
+	case r.githubJobs <- githubJob{agent: a.identity.ID, id: req.ID, op: req.GitHubOp, params: *req.GitHubParams, browserEnvironment: browserEnvironment, deadline: deadline}:
 		a.requests[req.ID] = nil
 		return true
 	default:

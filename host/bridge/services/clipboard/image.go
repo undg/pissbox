@@ -47,7 +47,7 @@ func imageCommand(ctx context.Context, desktop *DesktopEnvironment, limit int, a
 	attempt, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(attempt, args[0], args[1:]...)
-	cmd.Env = desktop.environ()
+	cmd.Env = desktop.Environ()
 	cmd.WaitDelay = 100 * time.Millisecond
 	out := &boundedOutput{limit: limit}
 	cmd.Stdout = out

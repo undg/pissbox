@@ -152,11 +152,14 @@ func TestPRListUsesOneBoundedQueryAndSupportsHistory(t *testing.T) {
 func TestPRViewDescriptionAndDiffHaveLosslessUTF8Pagination(t *testing.T) {
 	text := strings.Repeat("界\t", 8000)
 	bodyJSON, _ := json.Marshal(text)
-	response, calls := fakeGH(t, `{"data":{"repository":{"pullRequest":{"number":2,"body":`+string(bodyJSON)+`,"headRefOid":"head","reviewRequests":{"totalCount":0,"nodes":[]}}}}}`)
+	response, calls := fakeGH(t, `{"data":{"repository":{"pullRequest":{"number":2,"body":`+string(bodyJSON)+`,"headRefOid":"head","baseRefOid":"base","reviewRequests":{"totalCount":0,"nodes":[]}}}}}`)
 	var body strings.Builder
 	for offset := 0; ; {
 		result := execute(t, "pr_view", Request{Repo: "acme/project", Number: 2, Offset: offset})
 		part := result["body"].(string)
+		if result["baseRefOid"] != "base" {
+			t.Fatal("missing base revision", result)
+		}
 		if !utf8.ValidString(part) || len(part) > 12000 {
 			t.Fatal("invalid chunk")
 		}

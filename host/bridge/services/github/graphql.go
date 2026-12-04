@@ -9,7 +9,7 @@ import (
 )
 
 const summaryFields = `number title url state isDraft author { login } createdAt updatedAt
-baseRefName headRefName headRefOid reviewDecision
+baseRefName baseRefOid headRefName headRefOid reviewDecision
 commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`
 
 const listQuery = `query($owner: String!, $name: String!, $states: [PullRequestState!], $limit: Int!, $cursor: String) {
@@ -60,6 +60,7 @@ type pullRequest struct {
 	CreatedAt        string  `json:"createdAt,omitempty"`
 	UpdatedAt        string  `json:"updatedAt,omitempty"`
 	BaseRefName      string  `json:"baseRefName,omitempty"`
+	BaseRefOid       string  `json:"baseRefOid,omitempty"`
 	HeadRefName      string  `json:"headRefName,omitempty"`
 	HeadRefOid       string  `json:"headRefOid"`
 	ReviewDecision   string  `json:"reviewDecision,omitempty"`

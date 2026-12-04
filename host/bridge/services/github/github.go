@@ -1,4 +1,4 @@
-// Package github provides a small read-only GitHub interface through host gh auth.
+// Package github provides fixed GitHub reads and pending-only inline review drafts through host gh auth.
 // It has no dependency on Pi, mailbox transport, or launcher configuration.
 package github
 
@@ -19,23 +19,30 @@ var repositoryPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za
 
 // Request selects a fixed operation's inputs, never command arguments or API paths.
 type Request struct {
-	Repo   string `json:"repo"`
-	RunID  int64  `json:"runId,omitempty"`
-	JobID  int64  `json:"jobId,omitempty"`
-	Number int    `json:"number,omitempty"`
-	State  string `json:"state,omitempty"`
-	Kind   string `json:"kind,omitempty"`
-	Cursor string `json:"cursor,omitempty"`
-	Page   int    `json:"page,omitempty"`
-	Limit  int    `json:"limit,omitempty"`
-	Offset int    `json:"offset,omitempty"`
+	Repo         string        `json:"repo"`
+	RunID        int64         `json:"runId,omitempty"`
+	JobID        int64         `json:"jobId,omitempty"`
+	Number       int           `json:"number,omitempty"`
+	State        string        `json:"state,omitempty"`
+	Kind         string        `json:"kind,omitempty"`
+	Cursor       string        `json:"cursor,omitempty"`
+	Page         int           `json:"page,omitempty"`
+	Limit        int           `json:"limit,omitempty"`
+	Offset       int           `json:"offset,omitempty"`
+	ExpectedHead string        `json:"expectedHead,omitempty"`
+	ExpectedBase string        `json:"expectedBase,omitempty"`
+	Actions      []DraftAction `json:"actions,omitempty"`
 }
 
 // Service uses the host's gh executable and authentication without probing or login.
-type Service struct{}
+type Service struct {
+	// BrowserEnvironment is host-supplied desktop environment for browser launch
+	// only. A nil slice inherits the host process environment.
+	BrowserEnvironment []string
+}
 
-// Execute performs one explicit read. No operation polls, retries, or follows pages.
-func (Service) Execute(ctx context.Context, op string, req Request) (any, error) {
+// Execute performs a fixed read or pending-only draft. No operation retries or polls.
+func (s Service) Execute(ctx context.Context, op string, req Request) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -45,6 +52,10 @@ func (Service) Execute(ctx context.Context, op string, req Request) (any, error)
 	var result any
 	var err error
 	switch op {
+	case "pr_draft_review":
+		result, err = draftReview(ctx, req, s.BrowserEnvironment)
+	case "pr_review_threads":
+		result, err = reviewThreads(ctx, req)
 	case "pr_list", "pr_view", "pr_checks":
 		result, err = graphql(ctx, op, req)
 	case "pr_comments":
@@ -79,6 +90,9 @@ func validate(op string, r Request) error {
 	if len(r.Cursor) > 1024 || strings.ContainsAny(r.Cursor, "\x00\r\n") {
 		return errors.New("invalid GitHub cursor")
 	}
+	if op != "pr_draft_review" && (r.ExpectedHead != "" || r.ExpectedBase != "" || len(r.Actions) != 0) {
+		return errors.New("draft parameters are only supported by pr_draft_review")
+	}
 	if op == "run_view" || op == "job_logs" {
 		return validateActions(op, r)
 	}
@@ -86,6 +100,12 @@ func validate(op string, r Request) error {
 		return errors.New("unsupported workflow IDs for PR operation")
 	}
 	switch op {
+	case "pr_draft_review":
+		return validateDraft(r)
+	case "pr_review_threads":
+		if r.State != "" || r.Kind != "" || r.Page != 0 || r.Offset != 0 {
+			return errors.New("unsupported review threads parameters")
+		}
 	case "pr_list":
 		if r.Number != 0 || r.Kind != "" || r.Page != 0 || r.Offset != 0 {
 			return errors.New("unsupported PR list parameters")
