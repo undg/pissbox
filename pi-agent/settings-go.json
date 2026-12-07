@@ -42,7 +42,8 @@
   "enabledModels": [
     "openai/gpt-6-luna",
     "openai/gpt-6.1-terra",
-    "deepseek/deepseek-flash"
+    "deepseek/deepseek-flash",
+    "openai/gpt-6.1-sol"
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:@gotgenes/pi-colgrep\",\"scope\":\"user\"}": "2.0.0"
