@@ -1,6 +1,6 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.7.0",
+  "lastChangelogVersion": "1.8.0",
   "hideThinkingBlock": true,
   "defaultTools": ["+codemode"],
   "extensions": [
@@ -39,10 +39,9 @@
   "defaultModel": "openai/gpt-6-luna",
   "defaultThinkingLevel": "high",
   "enabledModels": [
-    "openai/gpt-6-luna",
-    "openai/gpt-6.1-terra",
-    "deepseek/deepseek-flash",
-    "openai/gpt-6.1-sol"
+    "openai-codex/gpt-6.1-sol",
+    "openai-codex/gpt-6.1-terra",
+    "openai-codex/gpt-6-luna"
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:@gotgenes/pi-colgrep\",\"scope\":\"user\"}": "2.0.0"
