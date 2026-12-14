@@ -35,7 +35,7 @@ func loadGlobalConfig(root, cwd string, mounts []string, requireMcpDefaults bool
 			return nil, fail("%s", err)
 		}
 		if within(candidate, target) {
-			return nil, fail("Global configuration must not be inside a mounted workspace, Pi, or state directory: %s", path)
+			return nil, fail("Global configuration must not be inside a mounted directory: %s", path)
 		}
 	}
 	if explicit != "" {

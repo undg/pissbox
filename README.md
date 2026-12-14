@@ -261,6 +261,23 @@ listing and deletion. Supply the image and bridge binaries matching its
 architecture, including the launcher binary; installed sandbox npm dependencies
 must also support that architecture. A packaged host does not need Go to launch.
 
+## Machine-local skills
+
+Keep skills that should not travel with this checkout under
+`${XDG_CONFIG_HOME:-$HOME/.config}/pissbox/skills/<name>/SKILL.md` on the host.
+The launcher mounts that directory when it exists and the kit exposes it through
+sandbox-local `~/.agents/skills/pissbox-local/`, which Pi discovers recursively.
+Shared Pi settings and skills are unchanged. Only the `skills` directory is
+mounted, not its parent or the host's global config file. `PISSBOX_CONFIG` changes
+the global config file location, not the skills directory.
+
+Create the directory before launching a new sandbox. Existing sandbox mounts do
+not change on attach; use a new name or explicitly recreate when adding this
+mount to an old sandbox. Once mounted, skill edits need only Pi's `/reload`.
+Avoid names already used by shared or project skills: Pi keeps the first found
+and warns on collisions. These files are outside the checkout and artifact
+exports; exclude them separately from any home-directory synchronization.
+
 ## Work across directories
 
 The first directory is primary; additional directories are mounted read-write:

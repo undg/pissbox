@@ -130,8 +130,16 @@ func run(root, host string, args []string) int {
 	if err != nil {
 		return fail("%s", err)
 	}
+	skills, err := localSkillsDir(cwd)
+	if err != nil {
+		return fail("%s", err)
+	}
+	mounts := append(append([]string{}, workspaces.paths...), pi, state)
+	if skills != "" {
+		mounts = append(mounts, skills)
+	}
 	requireMcpDefaults := len(o.mcpOn) == 1 && strings.EqualFold(o.mcpOn[0], "all")
-	global, status := loadGlobalConfig(root, cwd, append(append([]string{}, workspaces.paths...), pi, state), requireMcpDefaults)
+	global, status := loadGlobalConfig(root, cwd, mounts, requireMcpDefaults)
 	if status != 0 {
 		return status
 	}
@@ -174,6 +182,10 @@ func run(root, host string, args []string) int {
 	// Static mode prevents agents discovering host registrations on their own.
 	// Existing-sandbox attaches below never change the saved MCP mode.
 	sbxArgs := []string{"run", "--env", "PISSBOX_PI_DIR=" + pi, "--env", "PISSBOX_STATE_DIR=" + state, "--env", "PISSBOX_WORKSPACE_DIR=" + primary, "--static-mcp", "none"}
+	if skills != "" {
+		workspaces.append(skills)
+		sbxArgs = append(sbxArgs, "--env", "PISSBOX_SKILLS_DIR="+skills)
+	}
 	if o.name != "" {
 		sbxArgs = append(sbxArgs, "--name", o.name)
 	}

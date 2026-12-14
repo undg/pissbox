@@ -320,6 +320,7 @@ func (f fixture) command(input string, env map[string]string, args ...string) *e
 	values["PISSBOX_PI_DIR"] = f.pi
 	values["PISSBOX_STATE_DIR"] = f.state
 	values["PISSBOX_CONFIG"] = f.userConfig
+	values["XDG_CONFIG_HOME"] = f.configDir
 	values["GORACE"] = "atexit_sleep_ms=0"
 	// Subprocesses dispatch by argv[0] in TestMain; launcher mode is replaced
 	// there when the executable is invoked through a tool symlink.

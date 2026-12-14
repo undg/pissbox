@@ -25,3 +25,28 @@ else
   mkdir -p "$HOME/.pi"
   ln -s "$source_dir" "$target"
 fi
+
+# Keep machine-local skills out of the shared Pi settings and skills directory.
+if [ -n "${PISSBOX_SKILLS_DIR:-}" ]; then
+  case "$PISSBOX_SKILLS_DIR" in
+    /*) ;;
+    *) echo "Local skills path must be absolute: $PISSBOX_SKILLS_DIR" >&2; exit 1 ;;
+  esac
+  if [ ! -d "$PISSBOX_SKILLS_DIR" ]; then
+    echo "Local skills mount is missing inside the sandbox: $PISSBOX_SKILLS_DIR" >&2
+    exit 1
+  fi
+  target="$HOME/.agents/skills/pissbox-local"
+  if [ -L "$target" ]; then
+    if [ "$(readlink "$target")" != "$PISSBOX_SKILLS_DIR" ]; then
+      echo "Refusing to replace existing local skills symlink: $target" >&2
+      exit 1
+    fi
+  elif [ -e "$target" ]; then
+    echo "Refusing to replace existing local skills path: $target" >&2
+    exit 1
+  else
+    mkdir -p "$HOME/.agents/skills"
+    ln -s "$PISSBOX_SKILLS_DIR" "$target"
+  fi
+fi
