@@ -51,11 +51,19 @@ local skill just to repeat this workflow.
    or reported CRAP functions, not automatically the test suite. Run enough tests
    to obtain valid coverage and detect affected behavior; document any reduction.
 
+## Decide whether expensive checks are justified
+
+- CRAP and mutation testing are not free: coverage may run the full suite, and mutation testing repeatedly runs tests. CPU and memory pressure can make the user's computer unusable. Do not launch them automatically for every production-code edit.
+- Skip both for clearly trivial, low-risk changes, such as a small default-value correction with direct regression assertions and no changed control flow. Run focused tests instead and briefly state why the expensive checks were skipped. Judge behavior and risk, not line count alone.
+- Use them when changed branching, calculations, state transitions, or uncertain test strength justify the cost, or when the user explicitly requests them. If mandatory repository instructions conflict with skipping, surface the conflict and ask before starting expensive work; do not silently override those instructions.
+- Preview the scope and consider expected runtime and resource use before launching. Run expensive checks sequentially, use existing worker/concurrency limits where available, and ask before a potentially disruptive run. Never start a second heavy check while the first is running or its termination is uncertain.
+- Honor a user's request to stop immediately: terminate the active check and its child workers, verify they stopped, and do not proceed to queued heavy checks or restart without permission.
+
 ## Assess a change
 
-1. Read the repository's tooling guide/help. Run relevant ordinary checks first.
+1. Apply the cost/risk decision above. Read the repository's tooling guide/help. Run relevant ordinary checks first.
    Choose explicit feature files or the actual feature base, then preview scope.
-2. Collect fresh scoped coverage/CRAP. Run mutants on the smallest useful source
+2. When justified, collect fresh scoped coverage/CRAP and run mutants on the smallest useful source
    selection. Explain that one file can still be expensive when its tests are
    slow; get agreement before expanding to a substantially costlier audit.
 3. Inspect survivors and high-risk functions. Assessment alone is read-only:
