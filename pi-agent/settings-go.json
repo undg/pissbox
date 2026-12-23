@@ -35,13 +35,14 @@
   },
   "theme": "system",
   "tuiMode": "regular",
-  "defaultProvider": "opencode-go",
-  "defaultModel": "openai/gpt-6-luna",
-  "defaultThinkingLevel": "high",
+  "defaultProvider": "openai-codex",
+  "defaultModel": "openai-codex/gpt-6.1-sol",
+  "defaultThinkingLevel": "low",
   "enabledModels": [
-    "openai-codex/gpt-6.1-sol",
+    "openai-codex/gpt-6-luna",
     "openai-codex/gpt-6.1-terra",
-    "openai-codex/gpt-6-luna"
+    "openai-codex/gpt-6.1-sol",
+    "openai-codex/gpt-6.3-astra"
   ],
   "extensionChangelogVersions": {
     "{\"source\":\"npm:@gotgenes/pi-colgrep\",\"scope\":\"user\"}": "2.0.0"
@@ -53,3 +54,4 @@
     "reasoningDrops": true
   }
 }
+
