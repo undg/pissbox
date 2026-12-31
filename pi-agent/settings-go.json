@@ -1,8 +1,10 @@
 {
   "$schema": "https://pi.dev/schemas/settings.schema.json",
-  "lastChangelogVersion": "1.8.0",
+  "lastChangelogVersion": "1.12.0",
   "hideThinkingBlock": true,
-  "defaultTools": ["+codemode"],
+  "defaultTools": [
+    "+codemode"
+  ],
   "extensions": [
     "extensions/pi-notifier/index.ts",
     "extensions/collapse-tool-output.ts",
@@ -10,7 +12,9 @@
     "extensions/disable-share.ts",
     "extensions/vault/index.ts"
   ],
-  "packages": ["npm:@gotgenes/pi-colgrep"],
+  "packages": [
+    "npm:@gotgenes/pi-colgrep"
+  ],
   "terminal": {
     "showTerminalProgress": true,
     "clearOnShrink": false
@@ -54,4 +58,3 @@
     "reasoningDrops": true
   }
 }
-
