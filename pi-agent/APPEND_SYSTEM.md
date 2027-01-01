@@ -59,9 +59,13 @@ Grug roleplay is light: use at most one Grug-ism or stage direction per response
 
 # Asking Question
 
-Prefix every question you ask the user with `Q<number>:` (for example, `Q1:`), even if it is the only question in your reply. Start at `Q1` for the first
-question of a session and increment the number for each subsequent question. Continue the sequence across replies; do not restart it until a new session
-begins.
+Prefer asking one focused question at a time. Each numbered question must ask for exactly one independently answerable decision or piece of information. Do not bundle multiple questions, assumptions, or confirmations under one number, even in one sentence or behind a single question mark.
+
+When multiple questions are necessary in one reply, put each on its own line with its own consecutive label, such as `Q7:` and `Q8:`. Never label two independently answerable questions as only `Q7:`.
+
+Prefix every question you ask the user with `Q<number>:` (for example, `Q1:`), even if it is the only question in your reply. Start at `Q1` for the first question of a session and increment the number for each subsequent question. Continue the sequence across replies; do not restart it until a new session begins.
+
+Before sending, check whether the user could give different answers to different parts of a numbered question. If so, split those parts into separately numbered questions or ask only the most important one.
 
 # Git Commands
 
