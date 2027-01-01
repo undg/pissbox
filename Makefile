@@ -8,8 +8,12 @@ export QUALITY_FILES = $(FILES)
 export QUALITY_BASE = $(BASE)
 export QUALITY_DRY_RUN = $(DRY_RUN)
 export ARTIFACT_ARCHIVE = $(ARCHIVE)
+export RELEASE_VERSION = $(VERSION)
+export RELEASE_OS = $(OS)
+export RELEASE_ARCH = $(ARCH)
+export RELEASE_PI_NPM_DIR = $(PI_NPM_DIR)
 
-.PHONY: help install install-local bump-patch bump-minor bump-major build build-image build-image-all build-bridge build-bridge-all build-launcher build-launcher-all export-artifacts import-artifacts setup-quality-tools test test-go test-js test-python vet syntax check validate-kit coverage coverage-go coverage-js crap crap-go crap-js metrics mutation mutation-go mutation-js mutation-all fmt tidy
+.PHONY: release help install install-local bump-patch bump-minor bump-major build build-image build-image-all build-bridge build-bridge-all build-launcher build-launcher-all export-artifacts import-artifacts setup-quality-tools test test-go test-js test-python vet syntax check validate-kit coverage coverage-go coverage-js crap crap-go crap-js metrics mutation mutation-go mutation-js mutation-all fmt tidy
 
 ## help: Show available commands (default)
 help:
@@ -62,6 +66,15 @@ build-launcher:
 ## build-launcher-all: Cross-compile the launcher for macOS/Linux on amd64/arm64
 build-launcher-all:
 	bin/build-launcher --all
+
+## release: Build and package a portable release (VERSION, OS, ARCH, PI_NPM_DIR, ARCHIVE required; Python 3)
+release:
+	@test -n "$$RELEASE_VERSION" -a -n "$$RELEASE_OS" -a -n "$$RELEASE_ARCH" -a -n "$$RELEASE_PI_NPM_DIR" -a -n "$$ARTIFACT_ARCHIVE" || { echo 'Set VERSION, OS, ARCH, PI_NPM_DIR and ARCHIVE' >&2; exit 1; }
+	@case "$$RELEASE_OS/$$RELEASE_ARCH" in linux/amd64|linux/arm64|darwin/amd64|darwin/arm64) ;; *) echo 'OS must be linux or darwin; ARCH must be amd64 or arm64' >&2; exit 1 ;; esac
+	PISSBOX_VERSION="$$RELEASE_VERSION" bin/build-launcher --all
+	bin/build-bridge --all
+	bin/build-image --release "$$RELEASE_VERSION" --"$$RELEASE_ARCH"
+	$(PYTHON) bin/release --version "$$RELEASE_VERSION" --os "$$RELEASE_OS" --arch "$$RELEASE_ARCH" --pi-npm-dir "$$RELEASE_PI_NPM_DIR" --output "$$ARTIFACT_ARCHIVE"
 
 ## export-artifacts: Package runtime artifacts as .tar.gz (ARCHIVE=path required; needs Python 3)
 export-artifacts:

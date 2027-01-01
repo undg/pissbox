@@ -8,6 +8,15 @@ sandboxes, and shared host-owned Pi configuration and tool state.
 
 ## Start
 
+For a prebuilt Linux/macOS release, see [portable releases](doc/portable-release.md)
+for unpack/run instructions, shared-state boundaries, and manual cleanup. A
+matching archive needs no Go, Make, Buildx, Python, or installer on its destination;
+Docker, SBX **v0.54.0+** with Docker sign-in, Bash/standard utilities, and `tar`
+remain required (`jq` for listing/deletion). The first ordinary launch imports
+the bundled image into SBX automatically, without rebuilding it.
+
+### Build from source
+
 Host prerequisites: Make, Go **1.25+**, running Docker with buildx, SBX
 **v0.54.0+** with Docker sign-in, and `jq`. Put Go's binary directory (`GOBIN`,
 normally `~/go/bin`) on PATH, then from this checkout:
@@ -218,6 +227,9 @@ completion dependencies. Regenerate saved completion files after launcher
 updates; sourcing generated output at shell startup picks up updates directly.
 
 ## Transfer built artifacts
+
+This is checkout-to-checkout transfer, not a complete relocatable release.
+For complete archives, use the [portable release workflow](doc/portable-release.md).
 
 Git carries the launcher, kit, and configuration. `bin/artifacts` transfers only
 untracked runtime artifacts between checkouts, without rebuilding or downloading

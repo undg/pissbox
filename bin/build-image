@@ -6,12 +6,13 @@ BUILD_AMD64=0
 BUILD_ARM64=0
 REGISTER=0
 REGISTER_ARCH=""
+RELEASE=""
 HOST_ARCH=""
 BUILD_ARGS=()
 
 show_help() {
 	cat <<EOF
-Usage: ${0##*/} [--amd64 | --arm64] [--register [amd64|arm64]] [-- DOCKER_BUILD_OPTION ...]
+Usage: ${0##*/} [--release ID] [--amd64 | --arm64] [--register [amd64|arm64]] [-- DOCKER_BUILD_OPTION ...]
 
 Build pissbox:local for this host, save its archive, and load it into SBX.
 Run on the host with Docker running and the sbx CLI installed.
@@ -19,6 +20,7 @@ Run on the host with Docker running and the sbx CLI installed.
 Options:
   --amd64            Build the linux/amd64 image without registering it
   --arm64            Build the linux/arm64 image without registering it
+  --release ID       Use a distinct release tag/archive; leave local symlink unchanged
   --register [ARCH]  Load an existing archive into SBX; ARCH is amd64 or arm64,
                      defaulting to this host's architecture
   -h, --help         Show this help
@@ -37,6 +39,9 @@ Passes sbx-kit/ca.crt as an optional public CA when present.
 Use -- --no-cache when adding, changing, or removing the CA after a build.
 Saves .cache/images/pissbox-local-<arch>.tar and repoints the
 .cache/images/pissbox-local.tar symlink at the newest archive.
+With --release ID, use pissbox:release-ID-<arch> and save
+.cache/images/pissbox-release-ID-<arch>.tar instead; ID must be lowercase.
+Use a new immutable ID whenever image contents change. The local link is untouched.
 Existing sandboxes are not updated or removed.
 EOF
 }
@@ -52,6 +57,14 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--arm64)
 		BUILD_ARM64=1
+		;;
+	--release)
+		if [[ -z ${2:-} || $2 == -* ]]; then
+			echo "Error: --release requires an ID. Use --help for usage." >&2
+			exit 1
+		fi
+		RELEASE=$2
+		shift
 		;;
 	--register)
 		REGISTER=1
@@ -117,6 +130,9 @@ detect_arch() {
 }
 
 link_archive() {
+	if [[ -n $RELEASE ]]; then
+		return
+	fi
 	ln -sfn "$(basename "$1")" "$ARCHIVE_LINK"
 }
 
@@ -137,7 +153,9 @@ ensure_emulation() {
 
 build_arch() {
 	local arch=$1
-	local archive="$ARCHIVE_DIR/pissbox-local-$arch.tar"
+	local archive="$ARCHIVE_DIR/$IMAGE_PREFIX-$arch.tar"
+	local IMAGE="$IMAGE_BASE"
+	if [[ -n $RELEASE ]]; then IMAGE="$IMAGE_BASE-$arch"; fi
 	echo "Building $IMAGE for linux/$arch" >&2
 	# Bash 3.2 treats empty arrays as unset under nounset; expand only when populated.
 	docker buildx build --platform "linux/$arch" --load -t "$IMAGE" \
@@ -148,7 +166,7 @@ build_arch() {
 
 register_arch() {
 	local arch=$1
-	local archive="$ARCHIVE_DIR/pissbox-local-$arch.tar"
+	local archive="$ARCHIVE_DIR/$IMAGE_PREFIX-$arch.tar"
 	if [[ ! -f $archive ]]; then
 		echo "Error: archive not found: $archive" >&2
 		echo "Build it first with ${0##*/} --$arch" >&2
@@ -169,7 +187,16 @@ while [[ -L $SCRIPT_PATH ]]; do
 done
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd -P)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-IMAGE=pissbox:local
+if [[ -n $RELEASE && ( ! $RELEASE =~ ^[a-z0-9][a-z0-9._-]*$ || ${#RELEASE} -gt 114 ) ]]; then
+	echo "Error: invalid release ID: $RELEASE" >&2
+	exit 1
+fi
+IMAGE_BASE=pissbox:local
+IMAGE_PREFIX=pissbox-local
+if [[ -n $RELEASE ]]; then
+	IMAGE_BASE="pissbox:release-$RELEASE"
+	IMAGE_PREFIX="pissbox-release-$RELEASE"
+fi
 ARCHIVE_DIR="$ROOT_DIR/.cache/images"
 ARCHIVE_LINK="$ARCHIVE_DIR/pissbox-local.tar"
 CA_FILE="$ROOT_DIR/sbx-kit/ca.crt"

@@ -87,6 +87,14 @@ func testTool() int {
 		return 20
 	}
 	switch args[0] {
+	case "template":
+		if args[1] == "ls" {
+			fmt.Fprint(os.Stdout, os.Getenv("TEMPLATE_LISTING"))
+			status, _ := strconv.Atoi(os.Getenv("TEMPLATE_QUERY_STATUS"))
+			return status
+		}
+		status, _ := strconv.Atoi(os.Getenv("TEMPLATE_LOAD_STATUS"))
+		return status
 	case "secret":
 		if args[len(args)-1] == "--help" {
 			if os.Getenv("SECRET_UNSUPPORTED") == "1" {

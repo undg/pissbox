@@ -167,6 +167,9 @@ func run(root, host string, args []string) int {
 			return fail("%s", err)
 		}
 	}
+	if status := p.prepareRelease(root); status != 0 {
+		return status
+	}
 	if err := linkSettings(pi, settingsProfile(host)); err != nil {
 		return fail("%s", err)
 	}

@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Assemble a complete, relocatable release from prebuilt target artifacts."""
+
+import argparse
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import subprocess
+import sys
+import tarfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read_json(path):
+    return json.loads(path.read_text())
+
+
+def image_check(path, image, arch):
+    with tarfile.open(path, "r:") as archive:
+        manifest = json.load(archive.extractfile("manifest.json"))
+        if len(manifest) != 1 or manifest[0].get("RepoTags") != [image]:
+            raise ValueError(f"Image archive must contain only the {image} image and tag")
+        layers = manifest[0].get("Layers")
+        if not isinstance(layers, list) or any(not isinstance(layer, str) for layer in layers):
+            raise ValueError("Image manifest must declare its layers")
+        for name in [manifest[0]["Config"], *layers]:
+            if not archive.getmember(name).isfile():
+                raise ValueError(f"Image archive member is not a regular file: {name}")
+        config = json.load(archive.extractfile(manifest[0]["Config"]))
+        if config.get("os") != "linux" or config.get("architecture") != arch:
+            raise ValueError(f"Image archive is not linux/{arch}")
+
+
+def resolve_package(directory, name, tree):
+    while directory == tree or tree in directory.parents:
+        candidate = directory / "node_modules" / name / "package.json"
+        if candidate.is_file():
+            return candidate
+        directory = directory.parent
+    raise ValueError(f"Missing required npm package: {name}")
+
+
+def installed_packages(tree):
+    pending = [tree / "node_modules"]
+    seen = set()
+    while pending:
+        modules = pending.pop()
+        if not modules.is_dir():
+            continue
+        packages = []
+        for entry in sorted(modules.iterdir()):
+            if entry.name.startswith("."):
+                continue
+            if entry.name.startswith("@") and entry.is_dir():
+                packages.extend(sorted(entry.iterdir()))
+            else:
+                packages.append(entry)
+        for package in packages:
+            if not package.is_dir():
+                continue
+            resolved = package.resolve()
+            if tree not in resolved.parents:
+                raise ValueError(f"npm package escapes prepared tree: {package}")
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            yield package / "package.json"
+            pending.append(package / "node_modules")
+
+
+def npm_check(directory, arch):
+    tree = directory.resolve()
+    root = read_json(tree / "package.json")
+    read_json(tree / "package-lock.json")
+    if not (tree / "node_modules").is_dir():
+        raise ValueError("Missing npm node_modules directory")
+    resolve_package(tree, "@gotgenes/pi-colgrep", tree)
+    cpu = {"amd64": "x64", "arm64": "arm64"}[arch]
+    for path in [tree / "package.json", *installed_packages(tree)]:
+        package = root if path == tree / "package.json" else read_json(path)
+        optional = package.get("optionalDependencies", {})
+        for name in package.get("dependencies", {}):
+            if name not in optional:
+                resolve_package(path.parent, name, tree)
+        for key, value in (("os", "linux"), ("cpu", cpu)):
+            permitted = package.get(key, [])
+            positive = [item for item in permitted if not item.startswith("!")]
+            if "!" + value in permitted or (positive and value not in positive and "any" not in positive):
+                raise ValueError(f"npm package {package.get('name', path.parent.name)} is incompatible with linux/{arch}; supply a prepared Linux target tree")
+        # GNU native optional dependencies must exist for the selected Linux CPU.
+        for name in optional:
+            if re.search(r"linux-" + cpu + r"-gnu$", name):
+                resolve_package(path.parent, name, tree)
+
+
+def tracked_runtime():
+    result = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True,
+                            stdout=subprocess.PIPE)
+    fixed = {"bin/pissbox", "sbx-kit/spec.yaml", "sbx-kit/pi-launcher",
+             "README.md", "doc/portable-release.md", "host/config/global-schema.json",
+             "pi-agent/AGENTS.md", "pi-agent/APPEND_SYSTEM.md",
+             "pi-agent/settings-co.json", "pi-agent/settings-go.json"}
+    selected = set()
+    for name in result.stdout.decode().split("\0"):
+        if (name in fixed or name.startswith("sbx-kit/files/") or
+                (name.startswith("doc/") and name.endswith(".md")) or
+                (name.startswith("pi-agent/extensions/") and name.endswith(".js")) or
+                (name.startswith("pi-agent/skills/") and name.endswith(".md"))):
+            selected.add(name)
+    if not fixed <= selected:
+        raise ValueError("Missing tracked runtime files: " + ", ".join(sorted(fixed - selected)))
+    return sorted(selected)
+
+
+def settings_bytes(path, names):
+    settings = read_json(path)
+    kept = []
+    for entry in settings.get("extensions", []):
+        if not isinstance(entry, str):
+            raise ValueError("Release settings require relative extension paths")
+        target = PurePosixPath(entry)
+        if target.is_absolute() or ".." in target.parts or not entry.startswith("extensions/"):
+            raise ValueError(f"External extension reference in release settings: {entry}")
+        if "pi-agent/" + entry in names:
+            kept.append(entry)
+        else:
+            print(f"Warning: omitting missing optional extension {entry} from {path.name}", file=sys.stderr)
+    if "extensions" in settings:
+        settings["extensions"] = kept
+    return (json.dumps(settings, indent=2) + "\n").encode()
+
+
+def assemble(args):
+    if not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", args.version):
+        raise ValueError("Invalid release ID; use lowercase letters, digits, dots, underscores and hyphens")
+    image = f"pissbox:release-{args.version}-{args.arch}"
+    if len(image.split(":", 1)[1]) > 128:
+        raise ValueError("Release image tag exceeds 128 characters")
+    image_source = ROOT / f".cache/images/pissbox-release-{args.version}-{args.arch}.tar"
+    image_check(image_source, image, args.arch)
+    npm_check(args.pi_npm_dir, args.arch)
+    sources = {name: ROOT / name for name in tracked_runtime()}
+    for binary in (f"pissbox-{args.os}-{args.arch}", f"go-bridge-{args.os}-{args.arch}"):
+        name = ".cache/bin/" + binary
+        sources[name] = ROOT / name
+        if not sources[name].is_file() or not os.access(sources[name], os.X_OK):
+            raise ValueError(f"Missing executable target binary: {name}")
+    image_destination = f".cache/images/pissbox-release-{args.arch}.tar"
+    sources[image_destination] = image_source
+    npm = args.pi_npm_dir.resolve()
+    for name in ("package.json", "package-lock.json", "node_modules"):
+        source = npm / name
+        sources["pi-agent/npm/" + name] = source
+        if source.is_dir() and not source.is_symlink():
+            for parent, directories, files in os.walk(source, followlinks=False):
+                for child in directories + files:
+                    item = Path(parent) / child
+                    sources["pi-agent/npm/" + item.relative_to(npm).as_posix()] = item
+    generated = {
+        "release.json": (json.dumps({"schema": 1, "version": args.version, "os": args.os,
+                                    "arch": args.arch, "image": image,
+                                    "archive": image_destination}, indent=2) + "\n").encode(),
+    }
+    spec = (ROOT / "sbx-kit/spec.yaml").read_text()
+    if spec.count("image: pissbox:local") != 1:
+        raise ValueError("Expected exactly one local kit image reference")
+    generated["sbx-kit/spec.yaml"] = spec.replace("image: pissbox:local", "image: " + image).encode()
+    for name in ("pi-agent/settings-co.json", "pi-agent/settings-go.json"):
+        generated[name] = settings_bytes(ROOT / name, sources)
+    # Validate the complete selection before exclusively creating the destination.
+    members = []
+    with tarfile.open(os.devnull, "w") as probe:
+        for name, path in sorted(sources.items()):
+            if args.output.resolve() == path.resolve():
+                raise ValueError("Release output overlaps an input")
+            member = probe.gettarinfo(str(path), arcname=name)
+            if not (member.isfile() or member.isdir() or member.issym()):
+                raise ValueError(f"Unsupported runtime file type: {name}")
+            if member.issym():
+                target = member.linkname
+                resolved = os.path.normpath(str(PurePosixPath(name).parent / target))
+                if target.startswith("/") or resolved not in sources:
+                    raise ValueError(f"Symlink escapes bundled runtime or has missing target: {name}")
+            elif not member.isdir() and name not in generated:
+                # Opening now also catches unreadable required artifacts before output creation.
+                with path.open("rb"):
+                    pass
+            member.uid = member.gid = 0
+            member.uname = member.gname = ""
+            members.append(member)
+    with args.output.open("xb") as output:
+        with tarfile.open(fileobj=output, mode="w:gz", compresslevel=1) as archive:
+            for member in members:
+                if member.name in generated:
+                    data = generated.pop(member.name)
+                    member.size = len(data)
+                    archive.addfile(member, io.BytesIO(data))
+                elif member.isfile():
+                    with sources[member.name].open("rb") as source:
+                        archive.addfile(member, source)
+                else:
+                    archive.addfile(member)
+            for name, data in generated.items():
+                member = tarfile.TarInfo(name)
+                member.mode = 0o644
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+    print(f"Packaged {args.os}/{args.arch} release {args.version}: {args.output}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", required=True, help="immutable release ID")
+    parser.add_argument("--os", choices=("linux", "darwin"), required=True)
+    parser.add_argument("--arch", choices=("amd64", "arm64"), required=True)
+    parser.add_argument("--pi-npm-dir", type=Path, required=True,
+                        help="prepared Linux target npm directory (manifests and node_modules)")
+    parser.add_argument("--output", type=Path, required=True, help="new .tar.gz file; never overwritten")
+    args = parser.parse_args()
+    try:
+        assemble(args)
+    except (OSError, ValueError, KeyError, TypeError, tarfile.TarError, subprocess.CalledProcessError) as error:
+        parser.exit(1, f"Error: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -84,6 +84,36 @@ if name == "docker" and sys.argv[1:3] == ["image", "save"]:
     def detected_calls(self):
         return [["docker", "info", "--format", "{{.Architecture}}"]]
 
+    def test_release_build_has_distinct_identity_and_preserves_local_link(self):
+        self.images.mkdir(parents=True)
+        self.link.symlink_to("pissbox-local-amd64.tar")
+        result, calls = self.launch("--release", "v1", "--amd64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        archive = self.images / "pissbox-release-v1-amd64.tar"
+        self.assertEqual(calls, [["docker", "buildx", "version"], *self.detected_calls(),
+                                 ["docker", "buildx", "build", "--platform", "linux/amd64",
+                                  "--load", "-t", "pissbox:release-v1-amd64", str(self.root / "sbx-kit")],
+                                 ["docker", "image", "save", "pissbox:release-v1-amd64", "-o", str(archive)]])
+        self.assertTrue(archive.exists())
+        self.assertEqual(os.readlink(self.link), "pissbox-local-amd64.tar")
+
+    def test_release_register_uses_versioned_archive_without_local_link(self):
+        self.images.mkdir(parents=True)
+        archive = self.images / "pissbox-release-v1-arm64.tar"
+        archive.write_bytes(b"release image")
+        result, calls = self.launch("--register", "arm64", "--release", "v1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [["docker", "buildx", "version"], ["sbx", "template", "load", str(archive)]])
+        self.assertFalse(self.link.exists())
+
+    def test_invalid_or_missing_release_id_never_runs_tools(self):
+        for args in (("--release",), ("--release", ""), ("--release", "--amd64"),
+                     ("--release", "../private"), ("--release", "V1")):
+            with self.subTest(args=args):
+                result, calls = self.launch(*args)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(calls, [])
+
     def test_default_run_builds_and_registers_the_host_architecture(self):
         result, calls = self.launch()
         self.assertEqual(result.returncode, 0, result.stderr)
