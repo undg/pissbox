@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+RELEASE=""
+ARCH=""
+OUTPUT=""
+
+show_help() {
+	cat <<EOF
+Usage: ${0##*/} --release ID --arch amd64|arm64
+
+Install release npm dependencies inside the already-built target Linux image.
+Print the prepared directory to stdout; send install output to stderr.
+
+Options:
+  --release ID  Immutable release ID used by bin/build-image
+  --arch ARCH   Linux image CPU: amd64 or arm64
+  -h, --help    Show this help
+
+Uses only this checkout's npm manifests, never its installed node_modules or
+npm credentials. Creates a fresh directory under .cache/release-npm/.
+Cross-CPU execution uses the emulation configured by bin/build-image.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+	case $1 in
+	-h | --help)
+		show_help
+		exit 0
+		;;
+	--release | --arch)
+		if [[ -z ${2:-} || $2 == -* ]]; then
+			echo "Error: $1 requires a value. Use --help for usage." >&2
+			exit 1
+		fi
+		case $1 in
+		--release) RELEASE=$2 ;;
+		--arch) ARCH=$2 ;;
+		esac
+		shift
+		;;
+	*)
+		echo "Error: unexpected argument: $1. Use --help for usage." >&2
+		exit 1
+		;;
+	esac
+	shift
+done
+
+cleanup() {
+	local status=$?
+	if [[ $status -ne 0 && -n $OUTPUT ]]; then
+		rm -rf -- "$OUTPUT"
+	fi
+}
+
+if [[ ! $RELEASE =~ ^[a-z0-9][a-z0-9._-]*$ || ${#RELEASE} -gt 114 ]]; then
+	echo "Error: --release requires a valid lowercase release ID." >&2
+	exit 1
+fi
+case $ARCH in
+amd64 | arm64) ;;
+*)
+	echo "Error: --arch must be amd64 or arm64." >&2
+	exit 1
+	;;
+esac
+
+SCRIPT_PATH=${BASH_SOURCE[0]}
+while [[ -L $SCRIPT_PATH ]]; do
+	SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd -P)"
+	SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+	if [[ $SCRIPT_PATH != /* ]]; then
+		SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH"
+	fi
+done
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd -P)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+for manifest in package.json package-lock.json; do
+	if [[ ! -f $ROOT_DIR/tools/release/npm/$manifest ]]; then
+		echo "Error: missing npm manifest: $ROOT_DIR/tools/release/npm/$manifest" >&2
+		exit 1
+	fi
+done
+mkdir -p "$ROOT_DIR/.cache/release-npm"
+OUTPUT=$(mktemp -d "$ROOT_DIR/.cache/release-npm/linux-$ARCH.XXXXXX")
+trap cleanup EXIT
+
+# Stream files instead of bind-mounting host paths: Docker may run on another host.
+tar -cf - -C "$ROOT_DIR/tools/release/npm" package.json package-lock.json |
+	docker run --rm --interactive --pull=never --platform "linux/$ARCH" \
+		--entrypoint /bin/sh "pissbox:release-$RELEASE-$ARCH" -ec '
+		workdir=$(mktemp -d)
+		cd "$workdir"
+		tar -xf -
+		npm ci --include=optional >&2
+		tar -cf - package.json package-lock.json node_modules
+	' | tar -xf - -C "$OUTPUT"
+printf '%s\n' "$OUTPUT"

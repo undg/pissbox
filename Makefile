@@ -67,14 +67,18 @@ build-launcher:
 build-launcher-all:
 	bin/build-launcher --all
 
-## release: Build and package a portable release (VERSION, OS, ARCH, PI_NPM_DIR, ARCHIVE required; Python 3)
+## release: Build and package a portable release (VERSION, OS, ARCH, ARCHIVE required; PI_NPM_DIR optional; Python 3)
 release:
-	@test -n "$$RELEASE_VERSION" -a -n "$$RELEASE_OS" -a -n "$$RELEASE_ARCH" -a -n "$$RELEASE_PI_NPM_DIR" -a -n "$$ARTIFACT_ARCHIVE" || { echo 'Set VERSION, OS, ARCH, PI_NPM_DIR and ARCHIVE' >&2; exit 1; }
+	@test -n "$$RELEASE_VERSION" -a -n "$$RELEASE_OS" -a -n "$$RELEASE_ARCH" -a -n "$$ARTIFACT_ARCHIVE" || { echo 'Set VERSION, OS, ARCH and ARCHIVE' >&2; exit 1; }
 	@case "$$RELEASE_OS/$$RELEASE_ARCH" in linux/amd64|linux/arm64|darwin/amd64|darwin/arm64) ;; *) echo 'OS must be linux or darwin; ARCH must be amd64 or arm64' >&2; exit 1 ;; esac
 	PISSBOX_VERSION="$$RELEASE_VERSION" bin/build-launcher --all
 	bin/build-bridge --all
 	bin/build-image --release "$$RELEASE_VERSION" --"$$RELEASE_ARCH"
-	$(PYTHON) bin/release --version "$$RELEASE_VERSION" --os "$$RELEASE_OS" --arch "$$RELEASE_ARCH" --pi-npm-dir "$$RELEASE_PI_NPM_DIR" --output "$$ARTIFACT_ARCHIVE"
+	@npm_dir="$$RELEASE_PI_NPM_DIR"; \
+	if test -z "$$npm_dir"; then \
+		npm_dir=$$(bin/build-release-npm --release "$$RELEASE_VERSION" --arch "$$RELEASE_ARCH") || exit $$?; \
+	fi; \
+	$(PYTHON) bin/release --version "$$RELEASE_VERSION" --os "$$RELEASE_OS" --arch "$$RELEASE_ARCH" --pi-npm-dir "$$npm_dir" --output "$$ARTIFACT_ARCHIVE"
 
 ## export-artifacts: Package runtime artifacts as .tar.gz (ARCHIVE=path required; needs Python 3)
 export-artifacts:
@@ -112,7 +116,7 @@ vet:
 
 ## syntax: Check Bash syntax
 syntax:
-	for script in bin/pissbox bin/install bin/bump bin/build-image bin/build-bridge bin/build-launcher bin/build-quality-tools sbx-kit/files/home/.pissbox/scripts/*.sh; do \
+	for script in bin/pissbox bin/install bin/bump bin/build-image bin/build-release-npm bin/build-bridge bin/build-launcher bin/build-quality-tools sbx-kit/files/home/.pissbox/scripts/*.sh; do \
 		bash -n "$$script" || exit; \
 	done
 

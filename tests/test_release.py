@@ -199,6 +199,52 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(all(str(extracted / "pi-agent") in call for call in starts))
         self.assertTrue(all(str(self.root) not in call for call in calls))
 
+    def test_make_release_automatically_packages_arm_dependencies_for_macos(self):
+        shutil.copy2(ROOT / "Makefile", self.root / "Makefile")
+        shutil.copy2(ROOT / "bin/build-release-npm", self.root / "bin/build-release-npm")
+        for name in ("build-launcher", "build-bridge", "build-image"):
+            script = self.put("bin/" + name, "#!/bin/sh\nexit 0\n")
+            script.chmod(0o755)
+        shutil.rmtree(self.npm / "node_modules/native-linux-x64-gnu")
+        self.package("native", {"name": "native", "optionalDependencies": {"native-linux-arm64-gnu": "1"}})
+        self.package("native-linux-arm64-gnu", {"name": "native-linux-arm64-gnu", "os": ["linux"], "cpu": ["arm64"]})
+        manifests = self.root / "tools/release/npm"
+        manifests.mkdir(parents=True)
+        for name in ("package.json", "package-lock.json"):
+            shutil.copy2(self.npm / name, manifests / name)
+        self.image("arm64")
+        private = self.put("pi-agent/npm/node_modules/private-file", "do not use this amd64 tree")
+        tools = self.directory / "docker tools"
+        tools.mkdir()
+        docker = tools / "docker"
+        docker.write_text('''#!/usr/bin/env python3
+import os, sys, tarfile
+from pathlib import Path
+assert sys.argv[sys.argv.index("--platform") + 1] == "linux/arm64"
+assert "pissbox:release-v1-arm64" in sys.argv
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r|*") as source:
+    assert source.getnames() == ["package.json", "package-lock.json"]
+prepared = Path(os.environ["RELEASE_TEST_PREPARED_NPM"])
+with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as output:
+    for name in ("package.json", "package-lock.json", "node_modules"):
+        output.add(prepared / name, arcname=name)
+''')
+        docker.chmod(0o755)
+        result = subprocess.run(["make", "release", "VERSION=v1", "OS=darwin", "ARCH=arm64",
+                                 f"ARCHIVE={self.output}"], cwd=self.root, capture_output=True,
+                                text=True, timeout=15,
+                                env={**os.environ, "PATH": str(tools) + os.pathsep + os.environ["PATH"],
+                                     "RELEASE_TEST_PREPARED_NPM": str(self.npm)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(self.output) as archive:
+            metadata = json.load(archive.extractfile("release.json"))
+            self.assertEqual((metadata["os"], metadata["arch"]), ("darwin", "arm64"))
+            self.assertIn(".cache/bin/pissbox-darwin-arm64", archive.getnames())
+            native = json.load(archive.extractfile("pi-agent/npm/node_modules/native-linux-arm64-gnu/package.json"))
+            self.assertEqual(native["cpu"], ["arm64"])
+            self.assertNotIn("pi-agent/npm/node_modules/private-file", archive.getnames())
+        self.assertEqual(private.read_text(), "do not use this amd64 tree")
+
     def test_selects_macos_binary_but_linux_dependencies(self):
         result = self.launch("--os", "darwin")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -337,14 +383,34 @@ class ReleaseTests(unittest.TestCase):
             path = self.root / "bin" / name
             path.write_text('#!/bin/sh\nprintf "%s\\n" "' + name + ' $*" >> "$RELEASE_TEST_LOG"\n')
             path.chmod(0o755)
-        result = subprocess.run(["make", "release", "VERSION=v1", "OS=darwin", "ARCH=arm64",
-                                 f"PI_NPM_DIR={self.npm}", f"ARCHIVE={self.output}", "PYTHON=sh"],
-                                cwd=self.root, capture_output=True, text=True,
-                                env={**os.environ, "RELEASE_TEST_LOG": str(log)}, timeout=10)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = log.read_text().splitlines()
-        self.assertEqual(calls[:3], ["build-launcher --all", "build-bridge --all", "build-image --release v1 --arm64"])
-        self.assertEqual(calls[3], f"release --version v1 --os darwin --arch arm64 --pi-npm-dir {self.npm} --output {self.output}")
+        builder = self.root / "bin/build-release-npm"
+        builder.write_text('#!/bin/sh\nprintf "%s\\n" "build-release-npm $*" >> "$RELEASE_TEST_LOG"\n'
+                           'if [ "$RELEASE_TEST_NPM_FAIL" = 1 ]; then exit 7; fi\n'
+                           'printf "%s\\n" "$RELEASE_TEST_NPM_DIR"\n')
+        builder.chmod(0o755)
+        for mode in ("override", "automatic", "install failure"):
+            with self.subTest(mode=mode):
+                log.unlink(missing_ok=True)
+                args = ["make", "release", "VERSION=v1", "OS=darwin", "ARCH=arm64",
+                        f"ARCHIVE={self.output}", "PYTHON=sh"]
+                if mode == "override":
+                    args.append(f"PI_NPM_DIR={self.npm}")
+                result = subprocess.run(args, cwd=self.root, capture_output=True, text=True,
+                                        env={**os.environ, "RELEASE_TEST_LOG": str(log),
+                                             "RELEASE_TEST_NPM_DIR": str(self.npm),
+                                             "RELEASE_TEST_NPM_FAIL": "1" if mode == "install failure" else "0"},
+                                        timeout=10)
+                calls = log.read_text().splitlines()
+                self.assertEqual(calls[:3], ["build-launcher --all", "build-bridge --all",
+                                            "build-image --release v1 --arm64"])
+                if mode != "override":
+                    self.assertEqual(calls[3], "build-release-npm --release v1 --arch arm64")
+                if mode == "install failure":
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(len(calls), 4)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(calls[-1], f"release --version v1 --os darwin --arch arm64 --pi-npm-dir {self.npm} --output {self.output}")
 
 
 if __name__ == "__main__":

@@ -50,14 +50,51 @@ image together. Checkouts without release metadata retain their ordinary flow.
 Build from a Git checkout with Git and Python 3 available, plus the existing
 source-build prerequisites. Package-only `bin/release` also needs Git and
 Python 3: it selects tracked runtime files with `git ls-files`. Neither is
-required on the destination. For example, with a prepared Linux amd64 Pi npm tree:
+required on the destination. Build a Linux amd64 release with:
 
 ```bash
-make release VERSION=v1.2.3 OS=linux ARCH=amd64 PI_NPM_DIR=/path/to/linux-amd64/npm ARCHIVE=/path/to/pissbox-v1.2.3-linux-amd64.tar.gz
+mkdir -p build
+
+make release \
+  VERSION=v1.2.3 \
+  OS=linux \
+  ARCH=amd64 \
+  ARCHIVE="$PWD/build/pissbox-v1.2.3-linux-amd64.tar.gz"
 ```
 
-All five Make variables are required. This builds host binaries and the
-versioned image, but does not import it into SBX on the build machine.
+The distributable archive goes into the gitignored `build/` directory;
+intermediate binaries and images remain in `.cache/`.
+`VERSION`, `OS`, `ARCH`, and `ARCHIVE` are required. This builds host binaries
+and the versioned Linux image, then runs `npm ci --include=optional` inside that
+image using the tracked manifests in `tools/release/npm/`. The prepared tree is
+written to a fresh `.cache/release-npm/linux-<arch>.*` directory and bundled
+automatically. Existing `pi-agent/npm` dependencies and npm credentials are
+not copied or changed. No image is imported into SBX on the build machine.
+
+To build a macOS Apple Silicon release **on Linux**, use:
+
+```bash
+mkdir -p build
+
+make release \
+  VERSION=v1.2.3 \
+  OS=darwin \
+  ARCH=arm64 \
+  ARCHIVE="$PWD/build/pissbox-v1.2.3-darwin-arm64.tar.gz"
+```
+
+No Mac is needed for the build. Cross-CPU builds use the existing Docker binfmt
+emulation setup, which requires privileged container support and may be slow.
+Image build/emulation or npm installation failures stop the release. Dependency
+installation needs network access; npm credentials are not forwarded.
+
+`PI_NPM_DIR=/path/to/prepared/npm` is an optional override to skip automatic
+dependency installation. Use it only for a tree prepared for the selected Linux
+CPU. Updating release dependencies means updating the tracked npm manifests
+and lockfile, not your generated `pi-agent/npm` directory. The default manifests
+cover the npm packages configured in the bundled settings profiles, not arbitrary
+extra packages installed in a local Pi directory.
+
 Use a new immutable lowercase `VERSION` for every changed image/runtime. IDs
 start with a lowercase letter or digit and otherwise contain lowercase letters,
 digits, dots, underscores, or hyphens. Reusing an ID can select an already-imported
@@ -66,14 +103,21 @@ older image.
 To package already-built artifacts without building them:
 
 ```bash
-bin/release --version v1.2.3 --os linux --arch amd64 --pi-npm-dir /path/to/linux-amd64/npm --output /path/to/pissbox-v1.2.3-linux-amd64.tar.gz
+mkdir -p build
+
+bin/release \
+  --version v1.2.3 \
+  --os linux \
+  --arch amd64 \
+  --pi-npm-dir /path/to/linux-amd64/npm \
+  --output "$PWD/build/pissbox-v1.2.3-linux-amd64.tar.gz"
 ```
 
 Use `darwin` for macOS host binaries; the image and Pi dependencies remain
-Linux. Prepare the npm dependencies for the selected image CPU, including any
-native packages. The packager does not install or translate dependencies across
-architectures. Validation checks declared OS/CPU restrictions, required package
-presence, and selected GNU optional native packages; it does not prove native ABI
+Linux. The package-only command requires npm dependencies already prepared for
+the selected image CPU, including native packages; unlike `make release`, it
+does not install dependencies. Validation checks declared OS/CPU restrictions,
+required package presence, and selected GNU optional native packages; it does not prove native ABI
 compatibility or runtime behavior. Test the prepared tree on each target CPU.
 Archives contain only the selected host OS/CPU binaries and
 matching image, and packaging fails when required artifacts are missing.
